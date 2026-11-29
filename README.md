@@ -5,7 +5,7 @@ for running Android, iOS and macOS tests with the existing Marathonfile,
 Marathondevices, CLI and report formats, apart from the approved differences in
 [the deviations guide](docs/deviations.md). A Marathonfile must set a finite `uncompletedTestRetryQuota`.
 
-**0.15.7 is the current release; 0.11.0 was the first public release.** 0.15.7 shortens Android recorder stops and
+**0.15.8 is the current release; 0.11.0 was the first public release.** 0.15.8 stops redundant parallel copies once every test in a pool is decided and keeps unmeasured durations out of analytics history; 0.15.7 shortens Android recorder stops and
 reduces SSH overhead for remote iOS screenshots and logs; 0.15.6 counts a test that fails after the retry quota ran
 out as failed and removes two kinds of false ERROR lines on SSH workers; 0.15.5 stops publishing iOS videos that are
 empty or unfinished; 0.15.4 makes the SSH worker supervisor normally wait for events or the next time limit instead of checking every 25 ms, and logs how long the end of a run took; 0.15.3 stops marathon's own recorders from

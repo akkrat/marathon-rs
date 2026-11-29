@@ -2,15 +2,178 @@
 
 The section for a version becomes the text of its GitHub release, which carries the date.
 
-## Unreleased
+## 0.15.8
 
-- Analytics omits durations for attempts that never ran or have invalid timestamps, without changing their
-  outcomes or retry accounting (D108). Invalid InfluxDB v1 replies retry, and cancellation no longer waits
-  for stalled history reads (U292, U293).
+This release ends runs sooner when parallel copies of already decided tests are still running, and keeps
+analytics history from learning durations that were never measured. No Marathonfile changes are required.
+Everything else is as in [0.15.7](CHANGELOG.md#0157).
 
-- With fast execution, a pool stops redundant batches once its queue is empty and every test has a final
-  verdict. Stopped attempts do not appear in reports or analytics, so jobs with parallel copies can finish
-  sooner and show fewer raw attempts. Final results and exit status are unchanged (D107).
+### Execution
+
+- **A decided pool stops its redundant batches (D107, U291).** With fast execution (the default), once a
+  pool's queue is empty and every test in it has a final verdict, the pool stops batches still running on its
+  devices instead of waiting for them, using the same orderly cleanup as a run-end cancel. Stopped attempts
+  appear in no report, are not sent to analytics, and use no retry or uncompleted-retry quota. Final verdicts,
+  `ignoreFailures` and the exit status are unchanged; both `ANY_SUCCESS` and `ALL_SUCCESS` stop redundant
+  batches with `fast: true`. Jobs that run parallel copies, for example
+  with `flakinessStrategy: probability`, can finish sooner and show fewer raw attempts. The run logs one INFO
+  line per stopped batch and one per pool. With `fast: false` nothing changes. See the
+  [migration guide](docs/migration.md#redundant-parallel-attempts).
+
+### Analytics
+
+- **Durations that were never measured stay out of history (D108).** A test that never started on its device
+  (an unstarted batch-mate, or a batch returned by a lost device) and any attempt with a zero or inverted
+  timestamp write no duration to InfluxDB v1, InfluxDB 2 or Graphite, and are left out of run-local duration
+  estimates. Their success and ignored values are written as before, so success rates and quotas are
+  unchanged. An unstarted batch-mate no longer takes a start time of 0 from an unfinished test. Previously,
+  such attempts could store durations of minus or plus several decades once the uncompleted-retry quota was
+  used up, and push the affected tests to the front of duration sorting and into batches of their own. Points
+  already stored age out of the configured history window.
+- An InfluxDB v1 history reply without a valid `results` array is a failed query: it is retried and treated as
+  unavailable history instead of an empty answer. A valid empty statement is still an empty answer, and a reply
+  with only a top-level error keeps its message (U292).
+- A run cancel or signal during a stalled history query ends the wait promptly, and closing analytics no longer
+  waits behind a query in flight (U293).
+
+### Evidence
+
+- **Redundant batches (x129).** Gated fake-vendor runs covered parallel copies with one device hung until released,
+  `fast: false` (no stop), a still-undecided test (no stop), `ALL_SUCCESS` with `fast: true`, and two pools of
+  which only the decided one stops. The stopped attempt was absent from raw counts, reports and analytics. Android
+  and iOS vendor tests checked the orderly cleanup. Each new test failed without the fix; the main witness and the
+  new witnesses passed 50/50 repetitions and 1/1 under CPU load. [Findings](docs/wp/x129-findings.md)
+- **Analytics history (x130).** Loopback InfluxDB v1 and v2 and Graphite servers received no duration for
+  unstarted, returned and invalid attempts and unchanged bytes for ordinary ones, invalid InfluxDB v1 replies were
+  retried, and run cancels, signals and shutdown ended stalled history reads. Each new test failed without the fix;
+  the cancellation witnesses passed 50/50 rounds and 1/1 under CPU load. [Findings](docs/wp/x130-findings.md)
+- CI runs the repository gate on macOS and Linux; it passes on the code of this release.
+- Not exercised before this release: either change on real devices, SSH workers, production metrics backends or a
+  CI farm. A private CI farm probe read the history replies the new parser receives there: all of them parse as
+  before.
+
+### Known limits
+
+- On macOS the result bundle listener pulls inline and ignores the batch's cancellation, so an rsync pull already
+  under way when D107 stops a batch can outlive the pool's work receipt. Ordinary provider disposal still owns
+  the transfer, and no verdict changes. [Findings](docs/wp/x129-findings.md)
+- Analytics points with unmeasured durations stored by earlier releases stay in the history until they age out of
+  the configured history window (D108).
+- An SSH connection still being opened or released at process exit can still log `Dying because - Broken transport`
+  (U270). When a lease's release deadline expires, marathon now abandons both established transports locally (U276).
+- Remote iOS captures discard in-flight frames at test end and skip frames over 24 MiB before base64 encoding.
+  A hard KILL before the capture unlinks its temporary file can leave it until the next preparation (D100).
+- An opt-in remote iOS device log still costs one rsync SSH login and its batch still waits for the receive.
+  Compression savings depend on the link and worker (D106).
+- There is no Windows, Intel Mac, Linux on ARM or universal build. The macOS binary requests macOS 11.0 or later; versions
+  older than the build and test hosts are not tested.
+- The macOS binary is ad-hoc signed and not notarised; see the note on quarantine in the
+  [migration guide](docs/migration.md#install-the-native-entry-point).
+- The static Linux binary is checked at release time with `version` and `--help` in an Alpine container; 0.15.0-rc.1's
+  static Linux binary ran on real emulators and on a CI farm. musl's resolver asks DNS directly, so an adb host given as a name that only the system's own name service knows,
+  such as a `.local` name, is not found; use `localhost` or an address.
+- The `xctest` test parser needs a `libxctest-parser` library that you supply (D20). The differential suites run it with a
+  stand-in file, so what the library itself does is not covered by them. The archives do not contain it, and this project's
+  licence does not cover it.
+- The real macOS UI XCTest scenario on macOS 27 remains unverified and is outside the real-host evidence of this and
+  earlier releases ([U103](docs/found-bugs.md)).
+- No isolated shadow or canary results are recorded in this repository. Trial it in a disposable environment and keep your
+  JVM distribution for [rollback](docs/migration.md#trial-and-rollback).
+- An Android device that restarted during an adb outage is set up again when its boot ID changed or its preparation
+  marker is confirmed missing or different (D85). A restart that keeps both, such as a shared-kernel container restart
+  that keeps `/data/local/tmp`, a snapshot rollback that keeps the boot ID when the marker's creation could not be
+  confirmed (the boot ID alone is then checked), and a device with no readable evidence of a reset are not detected;
+  unless D103 applies, such a device can repeat failing batches until `uncompletedTestRetryQuota` runs out (D22).
+- On a worker without usable stock Perl, a cancelled run whose SSH server ignores signals (OpenSSH does for forced
+  commands) can leave xcodebuild running there; a close that needed KILL logs a warning naming the command, also with
+  `debug: false` (D30, U183). With Perl, the worker's supervisor ends the command's group when its lease runs out
+  without a renewal: 79 s by default from admission or the last successful renewal, extended once by a renewal already
+  in flight. For a launched recorder still running, a 2 s timer starts when the supervisor first sees a stop request or
+  an expired lease; after it, TERM is sent if escalation was requested or the lease expired, and KILL needs a hard
+  stop or an expired lease and at least 1 s since TERM. A frozen worker does so only once it runs again (D96).
+- Xcode's shared service hosts, such as `DTServiceHub`, that xcodebuild starts in groups of their own can outlive a run,
+  locally and on a worker. That is on purpose: other Xcode sessions use them (D96).
+- A failed readiness probe costs a simulator about 9 to 12 minutes with the defaults while another simulator keeps the
+  pool alive, and at most the preparation deadline plus one boot attempt, about 14.5 minutes (D87 scenario estimates).
+  On the last device the run ends 180 s (D48's wait) after the simulator left the pool, or after a test result it
+  reports later, with "remaining tests will not run": about 9 to 11 minutes after its first boot, or about 3 minutes
+  after a loss if the probe starts failing at a re-setup (D38).
+- A failed xcodebuild close retires its simulator; its disposal is then unconfirmed, so it gets no on-dispose lifecycle
+  and its connection stays open and out of use until the run ends (D93), and a pool whose last device it was waits (D48),
+  then ends (D30).
+- An Android device that left its pool after D49's limit but not adb's list returns only if the list changes, so a pool
+  waiting for it uses up D48's wait for nothing. After a failed preparation it gets one more setup (D85), and after that
+  the same holds (D48).
+- Two adb outages in a row, the second before a device's restoring after the first has finished, can make D48's wait
+  for that device count from the later outage ([x83 findings](docs/wp/x83-findings.md#incidental-bugs)).
+- Android device loss after result accounting can leave the test's result intact but omit capture or profiling
+  files (D70). If the device is withdrawn during the video stop before accounting, an instrumentation-reported
+  pass can still be marked uncompleted along with the next unstarted test (U286).
+- D103 cannot retire a device in a single-device pool or a pool without fresh peer progress. The strikes are not
+  proof of a device fault. Failing batches can still consume retry quota before retirement or when D103 does not
+  apply (D82, D103).
+- When an Android device is lost during a batch with `isCodeCoverageEnabled: true`, the batch's coverage is logged as
+  missing at ERROR, although its tests run again and their new batch's coverage is pulled. The exit code is unchanged
+  (D81). Its cleanup is no longer also logged as failed (D97).
+- An Android screenshot capture with no frames can delete an earlier valid GIF if the two test names escape or truncate to
+  the same report path (U287).
+- When adb cannot confirm a stopping Android device's cleanup, the device can keep an instrumentation process, a screen
+  recording or trace and its files, a reverse port forward or D85's marker (D92).
+- On a worker without usable Perl, the legacy recorder can still leave a simulator's video service busy when it is
+  stopped before recording has started, as in 0.15.0 (D98 does not change it). A recorder that has not confirmed its
+  start by its INT cutoff gets TERM there and can still leave the service busy; if `simctl` never prints its start
+  line on stderr, a stop of a recorder still running waits until that cutoff, and its video can be lost (D98).
+- Marathon's end-of-run shutdown of a busy simulator is one bounded attempt, and it is not made after a signal, with
+  too little release time left, when the simulator's work was not confirmed to have ended or it was quarantined, when
+  it left the devices file or the run did not hold its lease, or when the on-dispose lifecycle shuts it down or erases
+  it (even if that lifecycle step fails). If the video service is still busy afterwards, restart the simulator
+  (`xcrun simctl shutdown <udid>`, then `xcrun simctl boot <udid>`) before it records again (D98).
+- Marathon recognises a busy video service by simctl's English text (`Resource busy`, or `A recording is already in
+  progress`, which Xcode 26.6 words `Host recording is already in progress`) with status 16; a localized message
+  without either phrase is not recognised, and the run then reports each lost video, as 0.15.0 did (D98).
+- If a signal arrives during the end-of-run shutdown of a busy simulator, the lease release after it can have no time
+  left; it is still bounded by D97's finish. A replacement simulator whose registration failed after it joined the
+  provider (D74) is not shut down at the end of the run (D98).
+- With video on, a test that ends while its recorder still waits for marathon's previous recording on its simulator
+  has no video, and with `screenRecordingPolicy: ON_ANY` it logs one error that its video `was not delivered: the
+  recording did not start`, as such tests did in 0.15.2 (x106). If marathon cannot confirm a recorder's launch or
+  exit, it warns once and records no further video on that simulator until it is set up again (D98, x106).
+- On a worker without usable Perl, the legacy recorder has no start confirmation, stderr or exit status, so its
+  failures are not reported in the recorder warning above (x106).
+- If the SSH worker supervisor resumes after a cutoff and waits using an earlier clock reading, that wait is capped at
+  100 ms (the old loop's status wait was capped at 25 ms once the command was running), and at an expiry or KILL
+  cutoff an exit status already visible at its exit check wins (x111).
+- On iOS and Android the movie check validates top-level boxes, not decodability. A test too short to leave a
+  complete movie may have no video (U267, D102). On both platforms, a video that fails the check or delivery is
+  logged at ERROR (`Video … was not delivered`). Android also withholds the current chunk if recorder exit cannot be confirmed, though earlier completed chunks
+  can still be delivered.
+- A D88 monitor failure that ends Android device tracking has not been provoked on a real device; it is covered only by
+  tests with fake adb.
+- Password and askpass authentication, D90's connection rotation, network partitions and delayed control replies
+  were not exercised on a real worker.
+- The legacy `sshpass` fallback can fail to authenticate an rsync pull. This reproduced in an ordinary shell
+  against a loopback SSH daemon, and no runtime retry was added (U173). Its SSH process runs in a session of
+  its own, so cleanup can miss a process that outlives its parent between listings (D91, D96).
+- A process marathon has spawned but not yet registered is outside the reaper's view, and a full reaper table (4,096
+  entries) fails the launch. After an abrupt loss of both connections to a worker, the supervisor's private directory and
+  its small receipts can remain under the worker's `/tmp` (D96). A bootstrap that creates a root but never
+  identifies it in a reply can also leave that root behind (U278). Idle control streams rely on retirement to
+  reclaim their receipts (U279).
+- A quarantined worker connection stays open until the end of the run, where it is closed (U270), and with
+  `shareWorkerConnection` it keeps one of the worker's two connection slots until then (D90, D93).
+- On a filesystem that rejects rename flags, publishing a bundle checks that the destination is absent and then renames,
+  so another writer can win in between, and replacing an existing tree can leave its path absent for a moment; if a
+  failed publication also fails to restore the earlier tree, that tree is kept in a named `.marathon-artifact-*`
+  backup. A filesystem call already under way cannot be cut by a deadline (D97).
+- A Graphite backend that cannot be set up still fails the run, where an InfluxDB one falls back to no history (D71).
+- Remote metric drops can thin history for later runs. Slow send failures still trigger cool-off, drain and close
+  still share 30 s, and a Carbon peer that disconnects during a write can still lose that payload (D51, D105, U284).
+- A JUnit3 `TestCase` method that also carries `@Test` is still listed twice, by both discovery rules, as in Kotlin (D75).
+- A remote parse cut after other text, before its first status atom, can't be told from output that is not the
+  instrumentation protocol: it gives no tests for that bundle and is not retried. With several bundles the run goes on
+  without them (D25).
+- Apple event/line scheduling can move a boundary line between per-test and batch logs (A20). The Phase 8 differential
+  harness gates that interleaving; production retains it ([WP 8.12](docs/wp/8.12-test-changes.md#differential-only-eventline-gates)).
 
 ## 0.15.7
 
