@@ -274,8 +274,10 @@ impl RemoteDataSource for Source {
 }
 pub fn result(test: &Test, status: TestStatus, duration: i64) -> TestResult {
     let mut result = generate_test_result(test, status);
-    result.start_time = 1000;
-    result.end_time = 1000_i64.wrapping_add(duration);
+    // The JVM averaging probe uses durations near Long.MAX_VALUE for precision.
+    // Represent the same duration without wrapping the timestamps (D108).
+    result.start_time = if duration > i64::MAX - 1000 { -1000 } else { 1000 };
+    result.end_time = result.start_time + duration;
     result
 }
 pub fn time_row(test: &Test, value: f64) -> ExecutionTime {

@@ -220,19 +220,25 @@ impl GraphiteTracker {
             text(&test.method)?
         );
         let timestamp = points::millis(event)?;
-        let metrics = [
+        let metrics: Vec<_> = [
             ("ignored", if result.is_ignored() { "1" } else { "0" }.into()),
             (
                 "success",
                 if result.status == TestStatus::Passed { "1" } else { "0" }.into(),
             ),
-            ("duration", result.end_time.wrapping_sub(result.start_time).to_string()),
         ]
+        .into_iter()
+        .chain(
+            result
+                .history_duration()
+                .map(|duration| ("duration", duration.to_string())),
+        )
         .map(|(name, value)| GraphiteMetric {
             metric_name: format!("{base}.{name}"),
             metric_value: value,
             timestamp,
-        });
+        })
+        .collect();
         self.client.send_all(&metrics).await
     }
 }

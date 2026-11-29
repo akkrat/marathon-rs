@@ -184,6 +184,7 @@ impl StubDevice {
                 status,
                 start_time: start,
                 end_time: start + 1,
+                synthetic_timing: false,
                 stacktrace: None,
                 attachments: vec![],
             });
@@ -387,6 +388,7 @@ impl StubDevice {
                 status,
                 start_time: start,
                 end_time: r["end"].as_i64().unwrap_or(start + 1),
+                synthetic_timing: false,
                 stacktrace: r["stacktrace"].as_str().map(Into::into),
                 attachments: vec![],
             });

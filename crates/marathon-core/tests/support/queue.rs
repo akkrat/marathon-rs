@@ -121,6 +121,7 @@ pub fn result(test: &Test, device: &DeviceInfo, batch: &str, status: TestStatus,
         status,
         start_time: start,
         end_time: end,
+        synthetic_timing: false,
         stacktrace: None,
         attachments: vec![],
     }

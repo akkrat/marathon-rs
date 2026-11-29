@@ -75,6 +75,7 @@ pub fn result(name: &str, status: TestStatus, start: i64, end: i64) -> TestResul
         status,
         start_time: start,
         end_time: end,
+        synthetic_timing: false,
         stacktrace: None,
         attachments: vec![],
     }

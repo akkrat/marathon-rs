@@ -4,6 +4,10 @@ The section for a version becomes the text of its GitHub release, which carries 
 
 ## Unreleased
 
+- Analytics omits durations for attempts that never ran or have invalid timestamps, without changing their
+  outcomes or retry accounting (D108). Invalid InfluxDB v1 replies retry, and cancellation no longer waits
+  for stalled history reads (U292, U293).
+
 - With fast execution, a pool stops redundant batches once its queue is empty and every test has a final
   verdict. Stopped attempts do not appear in reports or analytics, so jobs with parallel copies can finish
   sooner and show fewer raw attempts. Final results and exit status are unchanged (D107).

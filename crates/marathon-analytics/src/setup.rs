@@ -10,7 +10,7 @@ use marathon_core::{
         *,
     },
     error::*,
-    executor::shared::failure,
+    executor::shared::{Signal, failure},
     runtime::*,
 };
 use std::sync::Arc;
@@ -68,28 +68,27 @@ pub struct BackendClients {
 impl BackendFactory for BackendClients {
     fn create(&self, request: BackendRequest) -> ServiceFuture<'_, Result<Option<Arc<dyn TrackerInternal>>, Failure>> {
         Box::pin(async move {
+            // The history signal stops reads at run end. Accepted writes still get the D86 drain.
+            let write_context = MetricsContext {
+                cancellation: Signal::new(),
+                ..self.clients.context.clone()
+            };
             let tracker: Arc<dyn TrackerInternal> = match &self.config {
                 AnalyticsConfiguration::Disabled => return Ok(Ok(None)),
                 AnalyticsConfiguration::InfluxDb(config) => {
-                    let client = match InfluxClient::connect(
-                        config,
-                        self.debug,
-                        self.clients.context.clone(),
-                        self.clients.io.clone(),
-                    )
-                    .await
-                    {
-                        Ok(client) => client,
-                        Err(OperationError::Failed(f)) => return Ok(Err(f)),
-                        Err(e) => return Err(e),
-                    };
+                    let client =
+                        match InfluxClient::connect(config, self.debug, write_context, self.clients.io.clone()).await {
+                            Ok(client) => client,
+                            Err(OperationError::Failed(f)) => return Ok(Err(f)),
+                            Err(e) => return Err(e),
+                        };
                     Arc::new(InfluxTracker {
                         client,
                         read_only: config.read_only,
                     })
                 }
                 AnalyticsConfiguration::InfluxDb2(config) => {
-                    let client = match Influx2Client::connect(config, self.debug, self.clients.context.clone()).await {
+                    let client = match Influx2Client::connect(config, self.debug, write_context).await {
                         Ok(client) => client,
                         Err(OperationError::Failed(f)) => return Ok(Err(f)),
                         Err(e) => return Err(e),
@@ -113,7 +112,7 @@ impl BackendFactory for BackendClients {
                             port,
                             prefix: config.prefix.as_ref().map(|value| text(value)).transpose()?,
                             sender,
-                            cancellation: self.clients.context.cancellation.clone(),
+                            cancellation: write_context.cancellation,
                         },
                         read_only: config.read_only,
                     })

@@ -33,6 +33,7 @@ pub fn result(method: &str, status: TestStatus) -> TestResult {
         status,
         start_time: 0,
         end_time: 100,
+        synthetic_timing: false,
         stacktrace: None,
         attachments: vec![],
     }

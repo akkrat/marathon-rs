@@ -365,6 +365,7 @@ impl TestDevice {
                 status: *status,
                 start_time: 0,
                 end_time: 1,
+                synthetic_timing: false,
                 stacktrace: None,
                 attachments: vec![],
             })

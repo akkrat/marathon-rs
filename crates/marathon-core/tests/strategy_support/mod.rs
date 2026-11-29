@@ -76,6 +76,7 @@ pub fn generate_test_result(test: &Test, status: TestStatus) -> TestResult {
         status,
         start_time: 0,
         end_time: 10000,
+        synthetic_timing: false,
         stacktrace: None,
         attachments: Vec::new(),
     }

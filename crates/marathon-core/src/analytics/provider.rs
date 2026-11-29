@@ -139,6 +139,10 @@ impl MetricsProviderImpl {
         }
         Ok(())
     }
+
+    pub(crate) async fn stop_history_refresh(&self) {
+        self.shared.stop_refresh(false).await;
+    }
 }
 /// Clears a refresh that stops early, however it stops: at a cancelled await, or dropped by the
 /// run's cancellation, at an await or before its first poll. A stale `task` would stop the next
@@ -297,7 +301,7 @@ impl Shared {
         Ok(fetched)
     }
     fn schedule_refresh(self: &Arc<Self>, refresh: &mut MutexGuard<'_, Refresh>, key: MetricsKey) {
-        if refresh.closed {
+        if refresh.closed || self.context.cancellation.reason().is_some() {
             return;
         }
         refresh.failed.push((key, 0));
@@ -392,10 +396,10 @@ impl Shared {
     /// Joined so that nothing queries the source once it closes. Cancelling drops any query in
     /// flight at its next await, so this does not wait for the backend. A source that blocks
     /// inside its future never reaches an await, so the wait has a bound of its own.
-    async fn stop_refresh(&self) {
+    async fn stop_refresh(&self, close: bool) {
         let task = {
             let mut refresh = self.refresh();
-            refresh.closed = true;
+            refresh.closed |= close;
             refresh.failed.clear();
             refresh.task.take()
         };
@@ -596,10 +600,12 @@ impl MetricsProvider for MetricsProviderImpl {
                 return Ok(());
             }
             for result in results {
-                let duration = result.end_time.wrapping_sub(result.start_time);
-                if !matches!(result.status, TestStatus::Passed | TestStatus::Failure) || duration < 0 {
+                if !matches!(result.status, TestStatus::Passed | TestStatus::Failure) {
                     continue;
                 }
+                let Some(duration) = result.history_duration() else {
+                    continue;
+                };
                 let name = result.test.to_safe_test_name();
                 let mut observed = self.shared.observed.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(index) = observed.index.get(&name) {
@@ -666,7 +672,7 @@ impl MetricsProvider for MetricsProviderImpl {
     }
     fn close(&self) -> ServiceFuture<'_, ()> {
         Box::pin(async move {
-            self.shared.stop_refresh().await;
+            self.shared.stop_refresh(true).await;
             // The clock works in whole milliseconds and reserves i64::MAX for an endless wait.
             let millis = self
                 .limits

@@ -387,6 +387,8 @@ impl TestRunResultsAccumulator {
             .0
             .iter()
             .map(|(_, r)| r.end_time)
+            // A49 leaves a started Apple test's end unset if no run-end event arrived.
+            .filter(|&end| end != 0)
             .max()
             .unwrap_or(self.creation_time);
         let trace = |test: &Test| {
@@ -403,6 +405,7 @@ impl TestRunResultsAccumulator {
                 status: TestStatus::Incomplete,
                 start_time: start,
                 end_time: self.timer.current_time_millis()?,
+                synthetic_timing: true,
                 stacktrace: Some(trace(test)),
                 attachments: Vec::new(),
             })

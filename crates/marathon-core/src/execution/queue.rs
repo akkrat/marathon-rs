@@ -584,6 +584,7 @@ impl QueueActor {
                 status: TestStatus::Incomplete,
                 start_time: current_time_millis,
                 end_time: current_time_millis.wrapping_add(1),
+                synthetic_timing: true,
                 stacktrace: None,
                 attachments: Vec::new(),
             });

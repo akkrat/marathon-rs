@@ -384,6 +384,7 @@ impl TestResultsListener {
                 status: value.status,
                 start_time: value.start_time,
                 end_time: value.end_time,
+                synthetic_timing: false,
                 stacktrace: value.stack_trace.clone(),
                 attachments: self.attachments.get(key).unwrap_or_default(),
             };

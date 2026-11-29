@@ -352,6 +352,12 @@ verdict. Stopped attempts do not count toward raw totals or failed attempts, do 
 and do not consume retry quotas. Final verdicts, `ignoreFailures` and exit codes are unchanged. Stabilization jobs
 using `fast: false` keep their previous attempt behavior.
 
+### Duration history
+
+[D108](deviations.md#d108--exclude-unmeasured-durations-from-analytics-history) needs no configuration change.
+Duration history no longer receives samples from attempts that never ran or have invalid timestamps.
+Already-stored bad samples age out of the configured history window. Success-rate samples and retry accounting are unchanged.
+
 ### iOS recorder warnings
 
 From 0.15.3 (x106) the worker supervisor's `Worker recorder … failed` line is DEBUG, and marathon's iOS recording code

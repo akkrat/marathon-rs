@@ -255,6 +255,8 @@ pub struct TestResult {
     pub status: TestStatus,
     pub start_time: i64,
     pub end_time: i64,
+    /// D108: these times stand in for a test that never ran. A quota can change its status, not its timing.
+    pub synthetic_timing: bool,
     pub stacktrace: Option<String>,
     pub attachments: Vec<Attachment>,
 }
@@ -357,6 +359,16 @@ impl std::ops::Add for TestStatus {
     }
 }
 impl TestResult {
+    pub fn history_duration(&self) -> Option<i64> {
+        if self.synthetic_timing {
+            return None;
+        }
+        let (start, end) = (self.start_time, self.end_time);
+        if start == 0 || end == 0 || end < start {
+            return None;
+        }
+        end.checked_sub(start)
+    }
     pub fn is_ignored(&self) -> bool {
         matches!(self.status, TestStatus::Ignored | TestStatus::AssumptionFailure)
     }

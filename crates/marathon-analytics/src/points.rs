@@ -46,16 +46,16 @@ pub(crate) fn line(event: &TestEvent, v2: bool) -> OperationResult<String> {
             out.push_str(&format!(",{key}={}", escape(&value, v2)));
         }
     }
-    let duration = r.end_time.wrapping_sub(r.start_time);
-    out.push_str(&format!(
-        " duration={},ignored={}",
-        if v2 {
+    out.push(' ');
+    if let Some(duration) = r.history_duration() {
+        let value = if v2 {
             influx_duration(duration)
         } else {
             format!("{duration}i")
-        },
-        if r.is_ignored() { "1.0" } else { "0.0" }
-    ));
+        };
+        out.push_str(&format!("duration={value},"));
+    }
+    out.push_str(if r.is_ignored() { "ignored=1.0" } else { "ignored=0.0" });
     if !v2 || r.status != TestStatus::Incomplete {
         out.push_str(if r.status == TestStatus::Failure {
             ",success=0.0"

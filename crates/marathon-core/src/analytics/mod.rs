@@ -128,6 +128,12 @@ impl Analytics {
             _ => Ok(()),
         }
     }
+    /// A successful parse can fetch history, but does not close run services (C26).
+    pub(crate) async fn stop_history_refresh(&self) {
+        if let Backend::Remote(provider) = &self.backend {
+            provider.stop_history_refresh().await;
+        }
+    }
     pub fn lookup(&self) -> Arc<dyn MetricsLookup> {
         match &self.backend {
             Backend::Remote(provider) => provider.clone(),

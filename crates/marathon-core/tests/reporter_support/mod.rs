@@ -194,6 +194,7 @@ pub fn result(v: &Value) -> TestResult {
         },
         start_time: v["startTime"].as_i64().unwrap(),
         end_time: v["endTime"].as_i64().unwrap(),
+        synthetic_timing: false,
         stacktrace: v.get("stacktrace").map(text),
         attachments: v["attachments"]
             .as_array()

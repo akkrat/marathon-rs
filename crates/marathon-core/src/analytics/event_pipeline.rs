@@ -1292,6 +1292,7 @@ mod remote_delivery_tests {
                 status: TestStatus::Passed,
                 start_time: 0,
                 end_time: 1,
+                synthetic_timing: false,
                 stacktrace: None,
                 attachments: vec![],
             }),

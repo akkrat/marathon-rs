@@ -1568,6 +1568,7 @@ dependencies = [
  "hyper-timeout",
  "hyper-util",
  "jcompat",
+ "marathon-apple",
  "marathon-config",
  "marathon-core",
  "marathon-error",

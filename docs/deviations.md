@@ -1,7 +1,7 @@
 # Approved differences from Kotlin marathon
 
 [PLAN §3.11](../PLAN.md#311-deliberate-deviations-approved-2026-10-12) is
-canonical. This guide covers D1–D107 (D73, D89 and D101 were reserved and not used). Implementation availability
+canonical. This guide covers D1–D108 (D73, D89 and D101 were reserved and not used). Implementation availability
 is qualified by the [README](../README.md). Each entry describes the Kotlin
 behavior, native behavior and migration action. Pending proposals are not
 shipped differences. D55–D67 ship in 0.13.0. D55–D65 remove JVM artefacts under
@@ -3538,3 +3538,19 @@ reference or metric for the stopped attempt enters the reports or analytics. The
 device and tests, then gives a count for the pool. Report formats, final verdicts and exit status are unchanged.
 
 See [the migration note](migration.md#redundant-parallel-attempts) and [WP x129 findings](wp/x129-findings.md).
+
+## D108 — Exclude unmeasured durations from analytics history
+
+**Approved 2026-11-29 (project owner's decision).** A test that never started can receive a result with
+synthetic timestamps. Apple can also leave a started test's end unset (A49). These used to become duration
+samples, including fabricated one-millisecond samples from returned batches and decades-long outliers from
+the unset timestamps. A synthesized start now uses the latest nonzero end in the batch or, if there is none,
+the accumulator's creation time.
+
+InfluxDB v1, InfluxDB 2 and Graphite omit only the duration for synthetic or invalid timing. Run-local
+duration estimates reject the same samples. A test that started and whose end was filled at timeout or run
+failure still has measured timing. A real zero-millisecond duration is valid with nonzero timestamps.
+Success and ignored samples, verdicts, retries, quotas, exit codes and report formats are unchanged.
+
+Already-written bad samples age out of the configured history window. See [the migration note](migration.md#duration-history)
+and [WP x130 findings](wp/x130-findings.md).

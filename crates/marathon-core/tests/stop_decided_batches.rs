@@ -112,6 +112,7 @@ impl Device for GatedDevice {
                 status,
                 start_time: 1_000,
                 end_time: 2_000,
+                synthetic_timing: false,
                 stacktrace: (status == TestStatus::Failure).then(|| "assertion failed".into()),
                 attachments: cancelled
                     .as_ref()

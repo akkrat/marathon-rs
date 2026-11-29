@@ -250,7 +250,7 @@ fn without_instrumentations_a_new_run_clears_the_failure_u151() {
     );
 }
 #[test]
-fn synthesis_uses_maximum_even_incomplete_or_zero_and_reads_once_per_requested_test() {
+fn synthesis_uses_latest_nonzero_end_or_creation_and_reads_once_per_requested_test() {
     let timer = ScriptTimer::new(vec![100, 101, 102, 103, 104, 105]);
     let mut a = TestRunResultsAccumulator::new(timer, Arc::new(host_millis)).unwrap();
     let t = test("a");
@@ -267,7 +267,7 @@ fn synthesis_uses_maximum_even_incomplete_or_zero_and_reads_once_per_requested_t
     let r = a
         .create_uncompleted_test_results(&[t.clone(), test("b")], &batch, &d)
         .unwrap();
-    assert_eq!((r[0].start_time, r[0].end_time, r[1].end_time), (0, 102, 103));
+    assert_eq!((r[0].start_time, r[0].end_time, r[1].end_time), (100, 102, 103));
     assert_eq!(a.num_tests(), 1);
     a.temporal_test_results.get_mut(&t).unwrap().end_time = 999;
     a.test_run_failed("crash".into()).unwrap();

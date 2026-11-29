@@ -2631,6 +2631,7 @@ impl AndroidBatchExecutor for PoolStopBatches {
                         status: TestStatus::Passed,
                         start_time: 1000,
                         end_time: 2000,
+                        synthetic_timing: false,
                         stacktrace: None,
                         attachments: vec![],
                     })

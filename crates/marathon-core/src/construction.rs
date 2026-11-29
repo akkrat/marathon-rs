@@ -223,11 +223,12 @@ pub async fn construct(core: Rc<CoreExecutor>, inputs: RunInputs) -> Result<Rc<M
         stamp: stamp.clone(),
     });
     let monotonic: Arc<dyn MonotonicClock> = inputs.hooks.clone();
+    let history_cancellation = Signal::new();
     let context = MetricsContext {
         clock: core.vendor_clock(),
         vendor: core.vendor(),
         monotonic,
-        cancellation: Signal::new(),
+        cancellation: history_cancellation.clone(),
         registry: inputs.logging.clone(),
         logs: core.log_queue().sender(),
         stamp,
@@ -282,7 +283,11 @@ pub async fn construct(core: Rc<CoreExecutor>, inputs: RunInputs) -> Result<Rc<M
         signals,
         live_output,
     };
-    Ok(Marathon::new(deps, services))
+    Ok(Marathon::with_history_cancellation(
+        deps,
+        services,
+        history_cancellation,
+    ))
 }
 
 #[cfg(unix)]

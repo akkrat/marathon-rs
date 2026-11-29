@@ -110,6 +110,7 @@ pub fn passed(device: &DeviceRef, batch: &BatchRef) -> TestBatchResults {
             status: TestStatus::Passed,
             start_time: 0,
             end_time: 1,
+            synthetic_timing: false,
             stacktrace: None,
             attachments: vec![],
         }],
@@ -288,6 +289,7 @@ impl ScriptedDevice {
                 status,
                 start_time: time,
                 end_time: time + 1,
+                synthetic_timing: false,
                 stacktrace: None,
                 attachments: vec![],
             });

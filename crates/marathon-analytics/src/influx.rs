@@ -35,6 +35,8 @@ pub struct InfluxClient {
     task: Arc<dyn VendorTask>,
     /// The worker's own cancellation, used only when a shutdown is abandoned.
     worker: Arc<Signal>,
+    // Reads must not own the writer's close gate or be drained with the writes.
+    queries: Arc<Signal>,
     closed: Mutex<bool>,
 }
 /// D51: a caller that stops waiting for `shutdown`, as `BackendGuard` does at its limit, drops
@@ -145,6 +147,7 @@ impl InfluxClient {
             sender,
             task,
             worker,
+            queries: Signal::new(),
             closed: Mutex::new(false),
         }))
     }
@@ -171,6 +174,7 @@ impl InfluxClient {
         receiver.await.map_err(|_| crate::http::closed())?
     }
     pub async fn shutdown(&self) -> OperationResult<()> {
+        self.queries.cancel(requested("InfluxDB client closed"));
         let mut abandon = AbandonOnDrop(Some(&self.worker));
         let mut closed = self.closed.lock().await;
         let result = if !*closed {
@@ -228,13 +232,12 @@ async fn setup_query(http: &Http, command: &str) -> OperationResult<QueryResult>
         format!("q={}", form_encode(command)),
     )
     .await?;
-    decode(&body)
+    Ok(map_response(&parse_response(&body)?))
 }
 impl InfluxQuery for InfluxClient {
     fn query<'a>(&'a self, command: &'a str, database: &'a str) -> ServiceFuture<'a, QueryResult> {
         Box::pin(async move {
-            let guard = self.closed.lock().await;
-            if *guard {
+            if *self.closed.lock().await {
                 return Err(closed());
             }
             let path = format!(
@@ -242,7 +245,12 @@ impl InfluxQuery for InfluxClient {
                 query_encode(&text(database)?),
                 form_encode(&text(command)?)
             );
-            decode(&request(&self.http, "GET", &path, None, String::new()).await?)
+            let body = tokio::select! {
+                biased;
+                reason = self.queries.cancelled() => return Err(reason.into()),
+                reply = request(&self.http, "GET", &path, None, String::new()) => reply?,
+            };
+            decode(&body)
         })
     }
     fn close(&self) -> ServiceFuture<'_, ()> {
@@ -250,14 +258,27 @@ impl InfluxQuery for InfluxClient {
     }
 }
 pub fn decode(body: &str) -> OperationResult<QueryResult> {
-    let value = json(body, FailureKind::Analytics(AnalyticsKind::JsonEncoding))?;
+    let value = parse_response(body)?;
+    if !value["results"].is_array() {
+        return Err(failure(
+            FailureKind::Analytics(AnalyticsKind::JsonEncoding),
+            "InfluxDB query response must contain a results array",
+        )
+        .into());
+    }
+    Ok(map_response(&value))
+}
+fn parse_response(body: &str) -> OperationResult<serde_json::Value> {
+    json(body, FailureKind::Analytics(AnalyticsKind::JsonEncoding))
+}
+fn map_response(value: &serde_json::Value) -> QueryResult {
     fn string(v: &serde_json::Value) -> Option<String> {
         v.as_str().map(Into::into)
     }
     fn values(v: &serde_json::Value) -> &[serde_json::Value] {
         v.as_array().map(Vec::as_slice).unwrap_or_default()
     }
-    Ok(QueryResult {
+    QueryResult {
         error: string(&value["error"]),
         results: values(&value["results"])
             .iter()
@@ -293,7 +314,7 @@ pub fn decode(body: &str) -> OperationResult<QueryResult> {
                     .collect(),
             })
             .collect(),
-    })
+    }
 }
 struct BatchWriter {
     http: SharedHttp,

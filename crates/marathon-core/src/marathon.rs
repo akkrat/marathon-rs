@@ -289,6 +289,7 @@ pub struct Marathon {
     signalled: Cell<bool>,
     /// D84 (x82b): whether the run's owner or a signal asked the run to stop, for the whole of `run_under`.
     cancellation: RunCancellation,
+    history_cancellation: Arc<Signal>,
     hook_installed: Rc<Cell<bool>>,
     steps: FinishSteps,
     /// D52: the output directory is this run's, wiped and ready for reports.
@@ -329,6 +330,14 @@ fn text(parts: &[&str]) -> String {
 
 impl Marathon {
     pub fn new(deps: RunDependencies, services: RunServices) -> Rc<Self> {
+        Self::with_history_cancellation(deps, services, Signal::new())
+    }
+
+    pub(crate) fn with_history_cancellation(
+        deps: RunDependencies,
+        services: RunServices,
+        history_cancellation: Arc<Signal>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             deps,
             services,
@@ -337,6 +346,7 @@ impl Marathon {
             finish_completed: Cell::new(false),
             signalled: Cell::new(false),
             cancellation: RunCancellation::default(),
+            history_cancellation,
             hook_installed: Rc::new(Cell::new(false)),
             steps: FinishSteps::default(),
             output_ready: Cell::new(false),
@@ -410,6 +420,23 @@ impl Marathon {
             task.job.cancellation_signal(),
             call,
         )
+        .await
+    }
+
+    async fn history(
+        &self,
+        task: &TaskContext,
+        read: impl FnOnce() -> ServiceFuture<'static, ()> + Send + 'static,
+    ) -> VendorResult<()> {
+        // Join the bridge, but drop the history wait, just as for a pool's prefetch.
+        self.vendor(task, move |signal| {
+            Box::pin(async move {
+                match race(signal.cancelled(), read()).await {
+                    futures_util::future::Either::Left(reason) => Err(VendorError::Cancelled(reason)),
+                    futures_util::future::Either::Right(result) => result.map_err(vendor_error),
+                }
+            })
+        })
         .await
     }
 
@@ -560,6 +587,16 @@ impl Marathon {
             })
             .await?;
             self.flush(task.job.cancellation_signal()).await?;
+            if *include_flaky_tests {
+                let analytics = self.deps.analytics.clone();
+                self.vendor(task, move |_| {
+                    Box::pin(async move {
+                        analytics.stop_history_refresh().await;
+                        Ok(())
+                    })
+                })
+                .await?;
+            }
             // C26: no onFinish on a successful parse.
             return Ok(true);
         }
@@ -568,11 +605,9 @@ impl Marathon {
         let shard = self.prepare_test_shard(&parsed_filtered_tests, task).await?;
         let analytics = self.deps.analytics.clone();
         let covered = shard.clone();
-        self.vendor(task, move |_| {
+        self.history(task, move || {
             Box::pin(async move {
-                crate::analytics::report_execution_time_coverage(&configuration, &covered, analytics.as_ref())
-                    .await
-                    .map_err(vendor_error)
+                crate::analytics::report_execution_time_coverage(&configuration, &covered, analytics.as_ref()).await
             })
         })
         .await?;
@@ -807,10 +842,8 @@ impl Marathon {
         let keys = flakiness.metrics_keys();
         if !keys.is_empty() && !shard.tests.is_empty() {
             let analytics = self.deps.analytics.clone();
-            self.vendor(task, move |_| {
-                Box::pin(async move { analytics.prefetch(&keys).await.map_err(vendor_error) })
-            })
-            .await?;
+            self.history(task, move || Box::pin(async move { analytics.prefetch(&keys).await }))
+                .await?;
         }
         Ok(flakiness.process(shard, self.deps.analytics.lookup().as_ref()))
     }
@@ -882,6 +915,7 @@ impl Marathon {
             return Ok(());
         }
         self.cleaned_up.set(true);
+        self.history_cancellation.cancel(requested("The run is finishing"));
         let mut first = None;
         // Console order: records logged so far precede the reporters' stdout summary.
         let flushed = self.flush(cancellation.clone()).await;
@@ -1062,6 +1096,7 @@ impl Marathon {
         self.cleaned_up.set(true);
         self.signalled.set(true);
         self.cancellation.request(requested("Cancelled by a signal"));
+        self.history_cancellation.cancel(requested("Cancelled by a signal"));
         self.stop_execution("Cancelled by a signal", finish);
         let reports = self.output_ready.get().then(|| self.spawn_step(FinishStep::Reports));
         let initial_flush = {

@@ -131,6 +131,7 @@ pub fn event(status: TestStatus, escaped: bool) -> TestEvent {
             status,
             start_time: 1000,
             end_time: 6000,
+            synthetic_timing: false,
             stacktrace: None,
             attachments: vec![],
         }),
