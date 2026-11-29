@@ -417,6 +417,13 @@ fn run_local_observations_ignore_bad_samples_but_keep_a_measured_zero_d108() {
 }
 
 #[test]
+fn a_top_level_influx_v1_error_keeps_its_message_u292() {
+    let result = marathon_analytics::influx::decode(r#"{"error":"database not found: x"}"#).unwrap();
+    assert_eq!(result.error.as_deref(), Some("database not found: x"));
+    assert!(result.results.is_empty());
+}
+
+#[test]
 fn invalid_influx_v1_envelopes_retry_and_are_unavailable_but_valid_empty_is_not_u292() {
     run(|env| {
         Box::pin(async move {

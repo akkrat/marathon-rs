@@ -259,7 +259,8 @@ impl InfluxQuery for InfluxClient {
 }
 pub fn decode(body: &str) -> OperationResult<QueryResult> {
     let value = parse_response(body)?;
-    if !value["results"].is_array() {
+    // A top-level error keeps its own message for the mapper; it fails the query either way.
+    if !value["results"].is_array() && !value["error"].is_string() {
         return Err(failure(
             FailureKind::Analytics(AnalyticsKind::JsonEncoding),
             "InfluxDB query response must contain a results array",
