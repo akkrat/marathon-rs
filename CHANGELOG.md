@@ -2,12 +2,45 @@
 
 The section for a version becomes the text of its GitHub release, which carries the date.
 
-## Unreleased
+## 0.15.9
+
+This release keeps a single incomplete copy from deciding a test that other copies can still pass, and makes
+the redundant-batch stop messages visible in ordinary CI logs. No Marathonfile changes are required. Everything
+else is as in [0.15.8](CHANGELOG.md#0158).
+
+### Execution
 
 - **An incomplete copy no longer fails an `ANY_SUCCESS` test on its own (D109).** Once the uncompleted-retry
-  quota is used up, the attempt is still reported as a failure. Another copy in the same pool can still pass
-  the test. Fast execution can take longer because it no longer stops those copies before the verdict is known.
-- The redundant-batch stop messages are visible with `debug: false` (U294).
+  quota is used up, an incomplete attempt (for example one that reached `testOutputTimeoutMillis`) counts as one
+  failed attempt and is still reported as a failure. Before, it decided the test at once: as a failure unless a
+  copy had already passed (possible with `fast: false`), so another copy that passed later could not change the
+  verdict, and with fast execution D107 stopped copies still running in the same pool. Now the test passes if
+  any copy passes and fails only when its last copy ends without a pass. With `fast: true`, D107 waits for that verdict before stopping the pool's redundant batches,
+  so such runs can take longer than in 0.15.8. A test with no other copy still fails at once, and
+  `ALL_SUCCESS` still fails on the first final incomplete. With `fast: false` the remaining copies finish, and
+  D77 still marks the deciding result as final. Failure retries, the uncompleted-retry quota, strict mode, report
+  formats and the exit-code rules are unchanged, but a later pass can now turn a failing run into a successful
+  one. A final incomplete now counts toward the percentage on later CI progress lines. See the
+  [migration guide](docs/migration.md#redundant-parallel-attempts).
+
+### Logging
+
+- The redundant-batch stop messages promised in 0.15.8 ("Stopping redundant batch on … in pool …" and
+  "Pool … stopped N redundant batches") are logged at INFO with `debug: false` (U294). They use their own log
+  target, `marathon_core::pool_decision`; no other core INFO lines are added.
+
+### Evidence
+
+- **Final incompletes (x132).** Gated fake-vendor runs with the real scheduler covered a final incomplete followed
+  by a pass and by a failure, a single copy, a queued copy with an ordinary failure retry, D107 waiting for the
+  pass before stopping a third copy, `ALL_SUCCESS` with and without fast, `fast: false`, a non-final incomplete
+  retry and a device lost mid-batch with several copies. CLI witnesses with the real stdout subscriber checked the
+  exit status and that both stop messages appear with `debug: false`. The JVM replay corpus is unchanged; its
+  expectations differ only on final-incomplete rows. The regression tests failed without the fix, and the cases
+  that pin unchanged behavior passed on 0.15.8. [Findings](docs/wp/x132-findings.md)
+- CI runs the repository gate on macOS and Linux; it passes on the code of this release.
+- Not exercised before this release: the change on real devices or a CI farm. The triggering case comes from a
+  debug log of a private CI farm run.
 
 ## 0.15.8
 
