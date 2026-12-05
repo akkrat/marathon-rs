@@ -66,12 +66,13 @@ debug flag. Decisions, pinned by one `marathon-logging` unit test per row
 plus `configurators_preserve_levels_and_compact_output` in
 `marathon-cli/tests/tracing_output.rs`:
 
-| Configurator | debug=false | debug=true | Why |
+| Configurator or target | debug=false | debug=true | Why |
 |---|---|---|---|
 | Startup (before config) | `marathon_*=debug`, other=`error`, timeline=`debug` | same | Before the Marathonfile is read only the startup logger exists and the root level is DEBUG; unrelated dependencies stay at `error`. |
 | Android | `marathon_*=error`, other=`error`, timeline=`debug` | `marathon_*=debug`, other=`error`, timeline=`debug` | The ordinary level is chosen at `debug` and absolute; nothing sets it later. |
 | Apple, regular output | `marathon_*=error`, other=`error`, timeline=`error` | `marathon_*=debug`, other=`error`, timeline=`error` | Only the `Timeline` suppression of the six Kotlin suppressions has a Rust target; the five sshj class names do not. The Apple configurator suppresses the timeline in both debug settings. |
 | Apple, compact output | `marathon_*=error`, other=`error`, timeline=`error` | `marathon_*=debug`, other=`error`, timeline=`error` | Same suppression; compact only drops the timestamp from the format. |
+| `marathon_core::pool_decision` (all configurators) | `info` | `debug` | Keep the two D107 stop messages visible without widening ordinary core logs (U294). |
 
 Specific-target exceptions in every row: `marathon_cli::application=debug`
 (the startup logger, never widened to the crate), `marathon_adb=debug` (it
@@ -320,6 +321,12 @@ shutdown shows too; the rest of the iOS crate stays at the ordinary level. Pinne
 `busy_video_shows_info_and_warn_with_debug_off_u260`, the directive inventories, the
 CLI subscriber test and the D98 witnesses in `marathon-ios/tests/ios_listeners.rs`,
 which run with debug off. See [WP x104](../wp/x104-findings.md).
+
+`marathon_core::pool_decision` carries the two D107 INFO messages: one per
+redundant batch stopped and one count for its pool. U294 puts them at an INFO
+floor without widening ordinary core logs. The directive inventories and
+`both_redundant_batch_lines_reach_the_cli_with_debug_off_u294` pin the decision.
+See [WP x132](../wp/x132-findings.md).
 
 `marathon_core::analytics::event_pipeline` warns on the first D86 admission rejection
 and once more with the total and counts by cause when the last tracker owner releases

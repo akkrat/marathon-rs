@@ -1,6 +1,7 @@
 //! Port of core/src/main/kotlin/com/malinskiy/marathon/execution/progress/PoolProgressAccumulator.kt
 //! and integrations/ci/CIIntegrationFactory.kt (JVM differential corpus).
 //! D77 moves the final flag of tracked runs in the `fast: false` rows (`native_expected`).
+//! D109 accounts for a final incomplete as a spent attempt (`with_d109`).
 #[path = "support/d77.rs"]
 mod d77;
 #[path = "support/progress.rs"]
@@ -67,6 +68,37 @@ fn native_expected(mut row: Value) -> Value {
     row
 }
 
+fn with_d109(recorded: &Value, corpus: &[Value]) -> Value {
+    if recorded["event"] != "finalIncomplete" || recorded["tracks"].as_array().unwrap().is_empty() {
+        return native_expected(recorded.clone());
+    }
+    if recorded["mode"] == "ANY_SUCCESS" {
+        // The ordinary failure row pins the same transition, including the track and aggregate
+        // diagnostic. The incomplete callback keeps its own progress text and status conversion.
+        let failed = corpus
+            .iter()
+            .find(|row| {
+                row["event"] == "failed"
+                    && ["mode", "fast", "before", "unknown", "failTracker"]
+                        .iter()
+                        .all(|&key| row[key] == recorded[key])
+            })
+            .expect("matching ordinary failure row");
+        let mut row = native_expected(failed.clone());
+        row["event"] = recorded["event"].clone();
+        row["stdout"] = recorded["stdout"].clone();
+        row
+    } else {
+        // ALL_SUCCESS still decides immediately, even without fast; only its count changes.
+        let mut row = native_expected(recorded.clone());
+        let done = row["before"]["done"].as_i64().unwrap() + 1;
+        let total = row["before"]["total"].as_i64().unwrap();
+        row["after"]["done"] = json!(done);
+        row["progressBits"] = json!((done as f32 / total as f32).to_bits() as i32);
+        row
+    }
+}
+
 fn without_finals(mut row: Value) -> Value {
     for track in row["tracks"].as_array_mut().unwrap() {
         track["final"] = Value::Null;
@@ -128,12 +160,14 @@ fn d77_moves_only_the_final_flag_of_non_fast_rows() {
 fn every_state_event_mode_and_fast_setting_replays_the_jvm() {
     run(|core| {
         Box::pin(async move {
-            // M-x70-3: the replay must also disagree with the JVM's own final flags exactly where D77 moves them, so a
-            // widened allowance cannot pass unnoticed.
+            // The replay must disagree with the JVM's flags only where D77 or D109 moves them.
             let mut against_recorded = 0;
-            for line in RECORDED.lines() {
-                let recorded: Value = serde_json::from_str(line).unwrap();
-                let row = native_expected(recorded.clone());
+            let corpus: Vec<Value> = RECORDED
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            for (line, recorded) in RECORDED.lines().zip(&corpus) {
+                let row = with_d109(recorded, &corpus);
                 let mut original = test("method");
                 original.meta_properties.push(MetaProperty {
                     name: "original".into(),
@@ -246,7 +280,7 @@ fn every_state_event_mode_and_fast_setting_replays_the_jvm() {
                 );
             }
             assert_eq!(
-                against_recorded, 22,
+                against_recorded, 26,
                 "replayed tracks that differ from the recorded final flags"
             );
             Ok(())

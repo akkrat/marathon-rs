@@ -4,6 +4,7 @@
 //! D69 supersedes the three recordings of C45–C47 and D99 the recording of C5; `queue_behaviour` pins their native
 //! contract.
 //! D77 moves the final flag of tracked runs in the `fast: false` recordings (`d77_finals`).
+//! D109 spends one slot per final incomplete (`d109_final_incompletes`).
 #[path = "support/d77.rs"]
 mod d77;
 #[path = "support/queue.rs"]
@@ -310,6 +311,7 @@ const NATIVE_VARIANTS: &str = r#"[
 fn native_expected(row: Value) -> Value {
     let mut row = native_order(row);
     d77_finals(&mut row);
+    d109_final_incompletes(&mut row);
     if row["case"].as_str().unwrap().starts_with("K4:") {
         // D107: the first pass decides the only test, but the second batch is still out.
         // The queue-only probe does not act on the notification and subsequently injects a rejection.
@@ -317,6 +319,26 @@ fn native_expected(row: Value) -> Value {
         row["steps"][2]["replies"] = json!([["AllTestsDecided"]]);
     }
     row
+}
+
+fn d109_final_incompletes(row: &mut Value) {
+    let (index, test, duplicate) = match row["case"].as_str().unwrap() {
+        "ReturnBatch at Long.MAX_VALUE" => (7, "pkg.C1#m1", false),
+        "uncompleted quota exceeded with duplicate copies" => (6, "pkg.A#m1", true),
+        _ => return,
+    };
+    let events = &mut row["steps"][3]["events"];
+    // The first final incomplete spends one of the two slots before the second line is printed.
+    let line = format!(" | [pool]-[serial-A1] {test} incomplete");
+    assert_eq!(events[index], json!(["stdout", format!("00%{line}")]));
+    events[index][1] = json!(format!("50%{line}"));
+    if duplicate {
+        // Both failures name the same test in this recording. Only the last one decides it.
+        assert_eq!(events[4][8], true);
+        assert_eq!(events[7][8], false);
+        events[4][8] = json!(false);
+        events[7][8] = json!(true);
+    }
 }
 
 fn native_order(mut row: Value) -> Value {

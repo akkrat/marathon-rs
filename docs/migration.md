@@ -352,6 +352,12 @@ verdict. Stopped attempts do not count toward raw totals or failed attempts, do 
 and do not consume retry quotas. Final verdicts, `ignoreFailures` and exit codes are unchanged. Stabilization jobs
 using `fast: false` keep their previous attempt behavior.
 
+[D109](deviations.md#d109--a-final-incomplete-spends-one-attempt-not-every-copy) changes the verdict when one
+copy of an `ANY_SUCCESS` test exhausts its incomplete retry quota. Another copy in the same pool can now pass
+the test, while the incomplete attempt still appears as a failure. D107 waits for a pass or for the remaining
+copies to finish in this case, so such runs can take longer than in 0.15.8. No configuration change is needed.
+The per-batch and per-pool stop messages now appear even with `debug: false` (U294).
+
 ### Duration history
 
 [D108](deviations.md#d108--exclude-unmeasured-durations-from-analytics-history) needs no configuration change.

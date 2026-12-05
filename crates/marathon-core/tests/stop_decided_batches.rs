@@ -1,8 +1,8 @@
-//! D107 in the production run graph. No clock advance releases a batch: the
+//! D107 and D109 in the production run graph. No clock advance releases a batch: the
 //! witness decides exactly which batch can finish, and when.
 use marathon_config::{
-    AnalyticsConfiguration, Configuration, Defaults, ExecutionMode, FlakinessStrategyConfiguration,
-    GraphiteConfiguration, PoolingStrategyConfiguration,
+    AnalyticsConfiguration, BatchingStrategyConfiguration, Configuration, Defaults, ExecutionMode,
+    FlakinessStrategyConfiguration, GraphiteConfiguration, PoolingStrategyConfiguration, RetryStrategyConfiguration,
 };
 use marathon_core::{
     analytics::{
@@ -55,7 +55,7 @@ struct Trace {
     seals: Vec<String>,
     cancelled: Vec<(String, bool)>,
     cleaned: Vec<String>,
-    metrics: Vec<(String, String, TestStatus)>,
+    metrics: Vec<(String, TestStatus, bool)>,
 }
 type Record = Arc<Mutex<Trace>>;
 
@@ -90,9 +90,8 @@ impl Device for GatedDevice {
     ) -> VendorFuture<'a, ()> {
         Box::pin(async move {
             let device = self.info();
-            let [test] = batch.tests.as_slice() else {
-                panic!("expected a singleton batch")
-            };
+            let test = &batch.tests[0];
+            assert!(batch.tests.iter().all(|copy| copy == test));
             let release = SharedDeferred::new();
             self.trace.lock().unwrap().attempts.push(Attempt {
                 serial: device.serial_number.clone(),
@@ -124,6 +123,7 @@ impl Device for GatedDevice {
                     .into_iter()
                     .collect(),
             };
+            let copies = vec![test_result; batch.tests.len()];
             let mut results = TestBatchResults {
                 device: DeviceRef(self.info.clone()),
                 finished: vec![],
@@ -131,9 +131,9 @@ impl Device for GatedDevice {
                 uncompleted: vec![],
             };
             match status {
-                TestStatus::Failure => results.failed.push(test_result),
-                TestStatus::Incomplete => results.uncompleted.push(test_result),
-                _ => results.finished.push(test_result),
+                TestStatus::Failure => results.failed = copies,
+                TestStatus::Incomplete => results.uncompleted = copies,
+                _ => results.finished = copies,
             }
             let published = result.complete(Ok(results));
             if let Some(reason) = cancelled {
@@ -187,8 +187,8 @@ impl TrackerInternalAdapter for Backend {
         Box::pin(async move {
             self.0.lock().unwrap().metrics.push((
                 event.device.serial_number.clone(),
-                event.test_result.test.method.as_str().into(),
                 event.test_result.status,
+                event.final_result,
             ));
             Ok(())
         })
@@ -236,6 +236,9 @@ impl Run {
         assert!(attempt.release.complete(Ok(status)));
         self.replay.drain_current().await.unwrap();
     }
+    fn attempt(&self, index: usize) -> Attempt {
+        self.trace.lock().unwrap().attempts[index].clone()
+    }
     fn stopped(&self, serial: &str) -> bool {
         self.trace.lock().unwrap().cancelled.iter().any(|(s, _)| s == serial)
     }
@@ -252,6 +255,10 @@ struct Options {
     fast: bool,
     mode: ExecutionMode,
     probability: bool,
+    extra_copies: i32,
+    incomplete_quota: i32,
+    failure_quota: i32,
+    batch_by_class: bool,
     separate_pools: bool,
     ignore_failures: bool,
     hold_decider: bool,
@@ -263,6 +270,10 @@ impl Default for Options {
             fast: true,
             mode: ExecutionMode::AnySuccess,
             probability: false,
+            extra_copies: 1,
+            incomplete_quota: 0,
+            failure_quota: 0,
+            batch_by_class: false,
             separate_pools: false,
             ignore_failures: false,
             hold_decider: false,
@@ -280,7 +291,16 @@ fn run(options: Options, exercise: Exercise) -> Output {
     let output = factory.configuration.output.take().unwrap();
     let config = &mut factory.configuration.configuration;
     config.output_dir = output.path().join("output");
-    config.uncompleted_test_retry_quota = 0;
+    config.uncompleted_test_retry_quota = options.incomplete_quota;
+    if options.failure_quota > 0 {
+        config.retry_strategy = RetryStrategyConfiguration::FixedQuota {
+            total_allowed_retry_quota: options.failure_quota,
+            retry_per_test_quota: options.failure_quota,
+        };
+    }
+    if options.batch_by_class {
+        config.batching_strategy = BatchingStrategyConfiguration::ClassName;
+    }
     config.execution_strategy.fast = options.fast;
     config.execution_strategy.mode = options.mode;
     config.ignore_failures = options.ignore_failures;
@@ -298,7 +318,7 @@ fn run(options: Options, exercise: Exercise) -> Output {
         }
     } else {
         FlakinessStrategyConfiguration::Fixed {
-            count: if options.hold_decider { 2 } else { 1 },
+            count: options.extra_copies,
         }
     };
     let defaults = Defaults {
@@ -387,6 +407,11 @@ fn run(options: Options, exercise: Exercise) -> Output {
     }
 }
 impl Output {
+    fn assert_terminal_progress(&self) {
+        assert!(!self.lines.iter().any(|line| matches!(line,
+            Line::Log { message, .. } if message.contains("Expected to run "))));
+    }
+
     fn raw(&self) -> Vec<Value> {
         serde_json::from_str(&self.read("test_result/raw.json")).unwrap()
     }
@@ -457,7 +482,9 @@ fn probability_copies_stop_at_three_deciding_passes_d107() {
         trace
             .metrics
             .iter()
-            .all(|(serial, _, status)| serial != "hung-device" && *status == TestStatus::Passed)
+            .all(|(serial, status, final_result)| serial != "hung-device"
+                && *status == TestStatus::Passed
+                && *final_result)
     );
     assert!(trace.cleaned.iter().any(|s| s == "hung-device"));
     assert_eq!(trace.seals.len(), trace.cleaned.len());
@@ -650,6 +677,7 @@ fn an_outcome_waiting_in_the_queue_at_the_stop_cut_counts_once_d107() {
     let output = run(
         Options {
             hold_decider: true,
+            extra_copies: 2,
             ..Options::default()
         },
         |run| {
@@ -681,4 +709,275 @@ fn an_outcome_waiting_in_the_queue_at_the_stop_cut_counts_once_d107() {
         ["decider", "committed"]
     );
     assert_eq!(output.trace.lock().unwrap().metrics.len(), 2);
+}
+
+#[test]
+fn a_final_incomplete_does_not_mask_a_later_pass_d109() {
+    let output = run(Options::default(), |run| {
+        Box::pin(async move {
+            let a = run.connect("a", "omni", false).await;
+            let b = run.connect("b", "omni", false).await;
+            run.release(&a, TestStatus::Incomplete).await;
+            assert!(!run.stopped("b"), "the incomplete is not the verdict");
+            assert_eq!(run.result(), None);
+            run.release(&b, TestStatus::Passed).await;
+            assert_eq!(run.result(), Some(true));
+        })
+    });
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("b".into(), TestStatus::Passed, true)
+        ]
+    );
+    assert!(output.summary().contains("1 passed, 0 failed, 0 ignored tests"));
+    assert_eq!(output.raw()[0]["status"], "FAILURE");
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn only_the_last_unsuccessful_copy_decides_failure_d109() {
+    let output = run(Options::default(), |run| {
+        Box::pin(async move {
+            let a = run.connect("a", "omni", false).await;
+            let b = run.connect("b", "omni", false).await;
+            run.release(&a, TestStatus::Incomplete).await;
+            assert!(!run.stopped("b"), "only the last copy can decide failure");
+            assert_eq!(run.result(), None);
+            run.release(&b, TestStatus::Failure).await;
+            assert_eq!(run.result(), Some(false));
+        })
+    });
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("b".into(), TestStatus::Failure, true)
+        ]
+    );
+    assert!(output.summary().contains("0 passed, 1 failed, 0 ignored tests"));
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn a_queued_copy_keeps_its_slot_and_its_ordinary_failure_retry_d109() {
+    let output = run(
+        Options {
+            failure_quota: 2,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let a = run.connect("a", "omni", false).await;
+                run.release(&a, TestStatus::Incomplete).await;
+                assert_eq!(run.result(), None, "a queued copy still needs to run");
+                let b = run.attempt(1);
+                assert_ne!(a.batch, b.batch);
+                run.release(&b, TestStatus::Failure).await;
+                assert_eq!(run.result(), None, "the ordinary failure still earns its retry");
+                let retry = run.attempt(2);
+                assert_ne!(b.batch, retry.batch);
+                run.release(&retry, TestStatus::Passed).await;
+                assert_eq!(run.result(), Some(true));
+                assert_eq!(run.trace.lock().unwrap().attempts.len(), 3);
+            })
+        },
+    );
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("a".into(), TestStatus::Failure, false),
+            ("a".into(), TestStatus::Passed, true)
+        ]
+    );
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn a_single_final_incomplete_fails_without_spending_a_failure_retry_d109() {
+    let output = run(
+        Options {
+            extra_copies: 0,
+            failure_quota: 1,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let a = run.connect("a", "omni", false).await;
+                run.release(&a, TestStatus::Incomplete).await;
+                assert_eq!(run.result(), Some(false));
+                assert_eq!(run.trace.lock().unwrap().attempts.len(), 1);
+            })
+        },
+    );
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [("a".into(), TestStatus::Failure, true)]
+    );
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn only_a_deciding_pass_stops_the_third_running_copy_d109() {
+    let output = run(
+        Options {
+            extra_copies: 2,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let a = run.connect("a", "omni", false).await;
+                let b = run.connect("b", "omni", false).await;
+                let c = run.connect("c", "omni", true).await;
+                run.release(&a, TestStatus::Incomplete).await;
+                assert!(run.trace.lock().unwrap().seals.is_empty());
+                run.release(&b, TestStatus::Passed).await;
+                assert_eq!(run.trace.lock().unwrap().seals, ["c"]);
+                assert!(run.stopped("c"));
+                assert_eq!(run.result(), None, "wait for C's sealed cleanup");
+                c.cleanup.complete(Ok(()));
+                run.replay.drain_current().await.unwrap();
+                assert_eq!(run.result(), Some(true));
+            })
+        },
+    );
+    let trace = output.trace.lock().unwrap();
+    assert_eq!(
+        trace.cancelled,
+        [("c".into(), false)],
+        "C cannot publish after the seal"
+    );
+    assert_eq!(
+        trace.metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("b".into(), TestStatus::Passed, true)
+        ]
+    );
+    assert_eq!(output.raw().len(), 2);
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn a_final_incomplete_still_decides_all_success_at_once_d109() {
+    for fast in [false, true] {
+        let output = run(
+            Options {
+                mode: ExecutionMode::AllSuccess,
+                fast,
+                ..Options::default()
+            },
+            |run| {
+                Box::pin(async move {
+                    let a = run.connect("a", "omni", false).await;
+                    // The other copy is still queued. Immediate failure removes it
+                    // even without fast; D107 would not stop it if already running.
+                    run.release(&a, TestStatus::Incomplete).await;
+                    assert_eq!(run.result(), Some(false));
+                    assert_eq!(run.trace.lock().unwrap().attempts.len(), 1);
+                })
+            },
+        );
+        assert_eq!(
+            output.trace.lock().unwrap().metrics,
+            [("a".into(), TestStatus::Failure, true)]
+        );
+        output.assert_terminal_progress();
+    }
+}
+
+#[test]
+fn non_fast_has_the_same_verdict_and_deciding_copy_d109() {
+    let output = run(
+        Options {
+            fast: false,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let a = run.connect("a", "omni", false).await;
+                let b = run.connect("b", "omni", false).await;
+                run.release(&a, TestStatus::Incomplete).await;
+                assert_eq!(run.result(), None);
+                run.release(&b, TestStatus::Passed).await;
+                assert_eq!(run.result(), Some(true));
+            })
+        },
+    );
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("b".into(), TestStatus::Passed, true)
+        ]
+    );
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn a_nonfinal_incomplete_reuses_its_attempt_slot_d109() {
+    let output = run(
+        Options {
+            extra_copies: 0,
+            incomplete_quota: 1,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let first = run.connect("a", "omni", false).await;
+                run.release(&first, TestStatus::Incomplete).await;
+                assert_eq!(run.result(), None);
+                let retry = {
+                    let trace = run.trace.lock().unwrap();
+                    let [_, retry] = trace.attempts.as_slice() else {
+                        panic!("expected one retry")
+                    };
+                    assert_ne!(first.batch, retry.batch);
+                    retry.clone()
+                };
+                run.release(&retry, TestStatus::Passed).await;
+                assert_eq!(run.result(), Some(true));
+                assert_eq!(run.trace.lock().unwrap().attempts.len(), 2);
+            })
+        },
+    );
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Incomplete, false),
+            ("a".into(), TestStatus::Passed, true)
+        ]
+    );
+    output.assert_terminal_progress();
+}
+
+#[test]
+fn a_mid_batch_device_loss_counts_each_copy_in_the_returned_batch_d109() {
+    let output = run(
+        Options {
+            batch_by_class: true,
+            ..Options::default()
+        },
+        |run| {
+            Box::pin(async move {
+                let a = run.connect("a", "omni", false).await;
+                assert!(a.release.complete(Err(VendorError::DeviceLost(Failure::from_kind(
+                    FailureKind::Io,
+                    Some("scripted device loss".into()),
+                )))));
+                run.replay.drain_current().await.unwrap();
+                assert_eq!(run.result(), Some(false));
+            })
+        },
+    );
+    assert_eq!(
+        output.trace.lock().unwrap().metrics,
+        [
+            ("a".into(), TestStatus::Failure, false),
+            ("a".into(), TestStatus::Failure, true)
+        ]
+    );
+    output.assert_terminal_progress();
 }

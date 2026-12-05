@@ -403,9 +403,12 @@ impl DevicePoolActor {
                     .map(|test| test.to_test_name('.', '#'))
                     .collect::<Vec<_>>()
                     .join(", ");
-                self.log(
+                self.log.log(
+                    marathon_logging::POOL_DECISION,
+                    self.clock.now_millis(),
                     Level::INFO,
                     format!("Stopping redundant batch on {serial} in pool {}: {tests}", self.pool()),
+                    None,
                 );
                 stopping.push(StoppingDevice::begin(
                     &self.core,
@@ -415,9 +418,12 @@ impl DevicePoolActor {
                 ));
             }
         }
-        self.log(
+        self.log.log(
+            marathon_logging::POOL_DECISION,
+            self.clock.now_millis(),
             Level::INFO,
             format!("Pool {} stopped {} redundant batches", self.pool(), stopping.len()),
+            None,
         );
         for device in &stopping {
             device.job.cancel(reason.clone());

@@ -1,7 +1,7 @@
 # Approved differences from Kotlin marathon
 
 [PLAN §3.11](../PLAN.md#311-deliberate-deviations-approved-2026-10-12) is
-canonical. This guide covers D1–D108 (D73, D89 and D101 were reserved and not used). Implementation availability
+canonical. This guide covers D1–D109 (D73, D89 and D101 were reserved and not used). Implementation availability
 is qualified by the [README](../README.md). Each entry describes the Kotlin
 behavior, native behavior and migration action. Pending proposals are not
 shipped differences. D55–D67 ship in 0.13.0. D55–D65 remove JVM artefacts under
@@ -3554,3 +3554,18 @@ Success and ignored samples, verdicts, retries, quotas, exit codes and report fo
 
 Already-written bad samples age out of the configured history window. See [the migration note](migration.md#duration-history)
 and [WP x130 findings](wp/x130-findings.md).
+
+## D109 — A final incomplete spends one attempt, not every copy
+
+**Approved 2026-12-05 (project owner's decision).** Kotlin and native 0.15.8 moved an `ANY_SUCCESS` test
+straight to a terminal state if an incomplete attempt exhausted its quota. If the test had not passed yet,
+a later pass could not change the verdict, and D107 could stop copies still running in the pool.
+
+A final incomplete now spends one attempt and is still reported as a failure. Under `ANY_SUCCESS`, a test
+fails only when no outstanding copy remains and none passed. With `fast: true`, the first pass still decides
+the test and lets D107 stop redundant batches when the pool is decided. With `fast: false`, all copies can
+finish, and D77 still marks the deciding result as final. `ALL_SUCCESS` still decides immediately on a final
+incomplete, including with `fast: false`. Failure retries, incomplete retry quotas, strict mode, report
+formats and exit-code mapping are unchanged.
+
+See [the migration note](migration.md#redundant-parallel-attempts) and [WP x132 findings](wp/x132-findings.md).

@@ -2,6 +2,13 @@
 
 The section for a version becomes the text of its GitHub release, which carries the date.
 
+## Unreleased
+
+- **An incomplete copy no longer fails an `ANY_SUCCESS` test on its own (D109).** Once the uncompleted-retry
+  quota is used up, the attempt is still reported as a failure. Another copy in the same pool can still pass
+  the test. Fast execution can take longer because it no longer stops those copies before the verdict is known.
+- The redundant-batch stop messages are visible with `debug: false` (U294).
+
 ## 0.15.8
 
 This release ends runs sooner when parallel copies of already decided tests are still running, and keeps

@@ -83,17 +83,15 @@ fn advance(
         TestEvent::RemoveAttempts(count) => (state.with_counters(total.wrapping_sub(*count), done, running), false),
         TestEvent::AddRetry if state.terminal() => (state, true),
         TestEvent::AddRetry => (state.with_counters(total.wrapping_add(1), done, running), false),
-        TestEvent::Incomplete { final_result, .. } => {
-            let running = running.wrapping_sub(1);
-            if state.terminal() || !final_result {
-                (state.with_counters(total, done, running), false)
-            } else if matches!(state, Passing { .. }) && any {
-                (Passed { total, done, running }, true)
-            } else {
-                (Failed { total, done, running }, true)
-            }
+        TestEvent::Incomplete {
+            final_result: false, ..
+        } => {
+            // The queue can re-dispatch this same slot without increasing total.
+            (state.with_counters(total, done, running.wrapping_sub(1)), false)
         }
-        TestEvent::Passed { .. } | TestEvent::Failed { .. } => {
+        TestEvent::Passed { .. } | TestEvent::Failed { .. } | TestEvent::Incomplete { final_result: true, .. } => {
+            // D109: a final incomplete spends one slot, just like a failure. Only
+            // ALL_SUCCESS keeps its immediate verdict even when fast is disabled.
             let done = done.wrapping_add(1);
             let running = running.wrapping_sub(1);
             if state.terminal() {
@@ -103,7 +101,9 @@ fn advance(
             let has_pass = passed || matches!(state, Passing { .. });
             let has_fail = !passed || matches!(state, Failing { .. });
             // Fast ANY_SUCCESS waits for a pass; fast ALL_SUCCESS waits for a failure.
-            let complete = done >= total || (strategy.fast && if any { has_pass } else { has_fail });
+            let complete = done >= total
+                || (strategy.fast && if any { has_pass } else { has_fail })
+                || (!any && matches!(event, TestEvent::Incomplete { .. }));
             let success = if any { has_pass } else { !has_fail };
             let next = match (success, complete) {
                 (true, true) => Passed { total, done, running },
@@ -242,8 +242,8 @@ impl PoolProgressAccumulator {
     }
     /// D107 uses the actual verdicts, not the fast shadow state used for reporting (D77).
     pub(crate) fn can_stop_redundant_batches(&self) -> bool {
-        // An exhausted incomplete-attempt quota can make a state terminal even without
-        // fast. Stabilization runs still keep all their attempts.
+        // ALL_SUCCESS can reach a terminal verdict on a final incomplete even without
+        // fast. The pool-wide early stop still requires fast.
         self.strategy.fast && !self.tests.is_empty() && self.tests.iter().all(|(_, data)| data.state.state().terminal())
     }
     fn data(&self, name: &str) -> Option<&TestExecutionData> {

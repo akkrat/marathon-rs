@@ -21,6 +21,8 @@ pub enum Vendor {
 
 /// Timing lines (`Timings` in Kotlin), shown at INFO whatever `debug` says.
 pub const TIMINGS: &str = "marathon_core::timing";
+/// Pool-wide decisions that change which running batches will finish (U294).
+pub const POOL_DECISION: &str = "marathon_core::pool_decision";
 
 /// Stable Rust targets replace logger registration order and inherited JVM package levels.
 pub fn filter(configurator: Vendor, debug: bool) -> Targets {
@@ -56,6 +58,10 @@ pub fn filter(configurator: Vendor, debug: bool) -> Targets {
             if debug { LevelFilter::DEBUG } else { LevelFilter::WARN },
         )
         .with_target("marathon_core::reporters::timeline", LevelFilter::DEBUG)
+        .with_target(
+            POOL_DECISION,
+            if debug { LevelFilter::DEBUG } else { LevelFilter::INFO },
+        )
         .with_target("marathon_apple::cmd::remote::ssh::sshj::wire", LevelFilter::DEBUG)
         // Security-relevant: unknown/changed host keys warn even with debug off
         // (a floor, not a cap: with debug on the target gets DEBUG as ordinary).
@@ -376,6 +382,10 @@ mod tests {
                 if debug { LevelFilter::DEBUG } else { LevelFilter::WARN },
             ),
             ("marathon_core::reporters::timeline", timeline),
+            (
+                "marathon_core::pool_decision",
+                if debug { LevelFilter::DEBUG } else { LevelFilter::INFO },
+            ),
             ("marathon_apple::cmd::remote::ssh::sshj::wire", LevelFilter::DEBUG),
             (
                 "marathon_apple::cmd::remote::ssh::sshj::known_hosts",
