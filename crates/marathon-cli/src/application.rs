@@ -296,6 +296,7 @@ struct StartConfiguration {
     marathonfile: PathBuf,
     analytics_tracking: bool,
     bugsnag_reporting: bool,
+    simulator_board_service: Option<String>,
     command: ExecutionCommand,
 }
 
@@ -359,10 +360,12 @@ pub fn execute(configuration: CliConfiguration, process: &Process, runner: &dyn 
             marathonfile,
             analytics_tracking,
             bugsnag_reporting,
+            simulator_board_service,
         } => StartConfiguration {
             marathonfile,
             analytics_tracking,
             bugsnag_reporting,
+            simulator_board_service,
             command: ExecutionCommand::Run,
         },
         // `parse` turns both tracking flags off.
@@ -370,10 +373,12 @@ pub fn execute(configuration: CliConfiguration, process: &Process, runner: &dyn 
             marathonfile,
             output_file_name,
             include_flaky_tests,
+            simulator_board_service,
         } => StartConfiguration {
             marathonfile,
             analytics_tracking: false,
             bugsnag_reporting: false,
+            simulator_board_service,
             command: ExecutionCommand::Parse {
                 output_file_name: output_file_name.map(|n| String::from(n.as_str())),
                 include_flaky_tests,
@@ -424,7 +429,7 @@ fn run(
         environment: process.environment.clone(),
         now: process.now,
     };
-    let configuration = MarathonConfigurationLoader
+    let mut configuration = MarathonConfigurationLoader
         .parse_sync(&bytes, &context)
         .map_err(|e| configuration_failure(&e))?;
 
@@ -443,6 +448,17 @@ fn run(
     // D47. After the vendor gate, so that a stub or missing vendor keeps its own error; `run` and `parse` alike, since
     // a Marathonfile that `run` refuses should fail at a CI job's first step. `config-dump` runs no test and doesn't come here.
     validate_uncompleted_retries_bounded(&configuration).map_err(|e| configuration_failure(&e))?;
+
+    if start.simulator_board_service.is_some() {
+        match &mut configuration.vendor_configuration {
+            VendorConfiguration::Ios(ios) => ios.simulator_board_service = start.simulator_board_service,
+            _ => output.log(
+                Level::WARN,
+                "--simulatorBoardService applies to iOS simulators only and is ignored",
+                "",
+            ),
+        }
+    }
 
     let ignore_failures = configuration.ignore_failures;
     let marathon = runner.construct(Arc::new(configuration), output.logging(), output.console())?;

@@ -52,6 +52,11 @@ fn cli_syntax_and_effects() -> TestResult {
         &["parse", "--marathonfile"],
         &["parse", "--output"],
         &["parse", "--include-flaky-tests"],
+        &["run", "--simulatorBoardService"],
+        &["run", "--simulatorBoardService", ""],
+        &["run", "--simulatorBoardService", "two words"],
+        &["run", "--simulatorBoardService", "--bugsnag", "false"],
+        &["version", "--simulatorBoardService", "a.board"],
     ] {
         assert!(matches!(invocation(args)?, Invocation::UsageError(_)), "{args:?}");
     }
@@ -60,17 +65,20 @@ fn cli_syntax_and_effects() -> TestResult {
             marathonfile,
             analytics_tracking,
             bugsnag_reporting,
+            simulator_board_service,
         }) = invocation(args)?
         else {
             panic!("{args:?}")
         };
         assert_eq!(marathonfile.to_string_lossy().into_owned(), "Marathonfile");
         assert!(analytics_tracking && bugsnag_reporting);
+        assert_eq!(simulator_board_service, None);
     }
     let Invocation::Execute(CliConfiguration::Parse {
         marathonfile,
         output_file_name,
         include_flaky_tests,
+        simulator_board_service,
     }) = invocation(&["parse"])?
     else {
         panic!("parse defaults")
@@ -78,6 +86,7 @@ fn cli_syntax_and_effects() -> TestResult {
     assert_eq!(marathonfile.to_string_lossy().into_owned(), "Marathonfile");
     assert_eq!(output_file_name, None);
     assert!(!include_flaky_tests);
+    assert_eq!(simulator_board_service, None);
     let Invocation::Execute(CliConfiguration::Run {
         analytics_tracking,
         bugsnag_reporting,
@@ -177,11 +186,13 @@ fn root_options_are_validated_but_not_inherited() -> TestResult {
                 marathonfile: "Marathonfile".into(),
                 analytics_tracking: true,
                 bugsnag_reporting: true,
+                simulator_board_service: None,
             },
             "parse" => CliConfiguration::Parse {
                 marathonfile: "Marathonfile".into(),
                 output_file_name: None,
                 include_flaky_tests: false,
+                simulator_board_service: None,
             },
             _ => CliConfiguration::Version,
         };
@@ -193,6 +204,7 @@ fn root_options_are_validated_but_not_inherited() -> TestResult {
             marathonfile: "child.yaml".into(),
             analytics_tracking: true,
             bugsnag_reporting: false,
+            simulator_board_service: None,
         })
     );
     assert!(matches!(
@@ -230,6 +242,7 @@ fn repeated_options_keep_the_last_value() -> TestResult {
                 marathonfile: "last".into(),
                 analytics_tracking: true,
                 bugsnag_reporting: false,
+                simulator_board_service: None,
             })
         );
     }
@@ -253,8 +266,31 @@ fn repeated_options_keep_the_last_value() -> TestResult {
             marathonfile: "last".into(),
             output_file_name: Some("last".into()),
             include_flaky_tests: false,
+            simulator_board_service: None,
         })
     );
     assert!(matches!(invocation(&["-m", "first", "-m"])?, Invocation::UsageError(_)));
+    Ok(())
+}
+
+#[test]
+fn simulator_board_service_is_taken_by_run_and_parse_and_logged_only_when_given_d110() -> TestResult {
+    for args in [&[][..], &["run"], &["parse"]] {
+        let Invocation::Execute(plain) = invocation(args)? else {
+            panic!("{args:?}")
+        };
+        assert_eq!(plain.simulator_board_service(), None);
+        assert!(!plain.log_description().contains("simulatorBoardService"));
+        let mut args = args.to_vec();
+        args.extend(["--simulatorBoardService", "first", "--simulatorBoardService=a.board"]);
+        let Invocation::Execute(named) = invocation(&args)? else {
+            panic!("{args:?}")
+        };
+        assert_eq!(named.simulator_board_service(), Some("a.board"));
+        assert_eq!(
+            named.log_description(),
+            format!("{} simulatorBoardService=a.board", plain.log_description())
+        );
+    }
     Ok(())
 }

@@ -1213,6 +1213,8 @@ pub struct IosConfiguration {
     pub signing: SigningConfiguration,
     pub skip_copying_derived_data: bool,
     pub max_batches_without_progress: i32,
+    /// D110: set from the command line only, so it is neither bound from a Marathonfile nor dumped.
+    pub simulator_board_service: Option<String>,
 }
 impl IosConfiguration {
     /// `IOSConfiguration.validate()` (VendorConfiguration.kt:197-208),

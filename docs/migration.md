@@ -337,6 +337,19 @@ See the lookup and glob guidance in the table above.
 queues now drop incoming metric events instead of delaying a batch. No configuration change is needed. Check for
 `queue full` in the rejection summary when history is sparse. Local results and the shutdown deadline are unchanged.
 
+### Simulators without SpringBoard
+
+Some tools replace SpringBoard on a simulator with a smaller home screen. Marathon waits for SpringBoard's own
+service, so name the replacement's service on the command line (iOS 18 runtimes and later):
+
+```sh
+marathon run -m Marathonfile --simulatorBoardService com.apple.frontboard.systemappservices
+```
+
+To find the name, run `xcrun simctl spawn <udid> launchctl print user/foreground` on a booted simulator; the state
+column of a started service is `A`. Ordinary simulators in the same run still wait for SpringBoard. `parse` takes the
+option as well. The JVM version rejects it, so remove it when rolling back (D110).
+
 ### iOS device log compression
 
 [D106](deviations.md#d106--compress-ios-device-logs-over-ssh) needs no Marathonfile or worker forced-command changes.

@@ -50,7 +50,12 @@ impl AppleSimulatorDevice {
             .xcrun
             .simctl
             .simulator
-            .is_running(&self.udid, &version, context)
+            .is_running(
+                &self.udid,
+                &version,
+                self.services.vendor.simulator_board_service.as_deref(),
+                context,
+            )
             .await
     }
     pub async fn monitor_status(&self, context: &VendorContext) -> VendorResult<bool> {

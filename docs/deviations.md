@@ -3569,3 +3569,17 @@ incomplete, including with `fast: false`. Failure retries, incomplete retry quot
 formats and exit-code mapping are unchanged.
 
 See [the migration note](migration.md#redundant-parallel-attempts) and [WP x132 findings](wp/x132-findings.md).
+
+## D110 — A named service can stand in for SpringBoard's
+
+**Requested 2026-12-21 by the project owner.** The readiness probe (D46) waits for
+`com.apple.springboard.services`. A tool that replaces SpringBoard with a small home screen to save memory never
+registers it, so marathon dropped such a simulator after `bootWait` although it had booted.
+
+`--simulatorBoardService <NAME>`, on `run` and `parse`, names the service to wait for instead. SpringBoard's service
+still decides wherever it is registered: an ordinary simulator starts `com.apple.frontboard.systemappservices` 12 to
+18 s before SpringBoard is ready, so that name alone would start tests too early there. The option applies from
+runtime 18 on; earlier runtimes use other probes and ignore it. On other vendors it is ignored with a warning. It is
+not a Marathonfile property, so a Marathonfile stays valid for every version, and the Kotlin CLI rejects the option.
+
+See [the migration note](migration.md#simulators-without-springboard) and [WP x134 findings](wp/x134-findings.md).

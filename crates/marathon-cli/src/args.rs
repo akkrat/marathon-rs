@@ -12,11 +12,13 @@ pub enum CliConfiguration {
         marathonfile: PathBuf,
         analytics_tracking: bool,
         bugsnag_reporting: bool,
+        simulator_board_service: Option<String>,
     },
     Parse {
         marathonfile: PathBuf,
         output_file_name: Option<String>,
         include_flaky_tests: bool,
+        simulator_board_service: Option<String>,
     },
     Version,
 }
@@ -24,11 +26,12 @@ pub enum CliConfiguration {
 impl CliConfiguration {
     /// Command and relevant fields for the startup diagnostic.
     pub fn log_description(&self) -> String {
-        match self {
+        let mut description = match self {
             Self::Run {
                 marathonfile,
                 analytics_tracking,
                 bugsnag_reporting,
+                ..
             } => format!(
                 "run marathonfile={} cliFlags: analyticsTracking={analytics_tracking} bugsnagReporting={bugsnag_reporting}",
                 marathonfile.to_string_lossy().into_owned()
@@ -37,12 +40,32 @@ impl CliConfiguration {
                 marathonfile,
                 output_file_name,
                 include_flaky_tests,
+                ..
             } => format!(
                 "parse marathonfile={} outputFileName={} includeFlakyTests={include_flaky_tests}",
                 marathonfile.to_string_lossy().into_owned(),
                 output_file_name.as_deref().unwrap_or("null")
             ),
             Self::Version => "version".into(),
+        };
+        if let Some(service) = self.simulator_board_service() {
+            description.push_str(&format!(" simulatorBoardService={service}"));
+        }
+        description
+    }
+
+    /// D110: the service that stands in for SpringBoard's in the simulator readiness probe.
+    pub fn simulator_board_service(&self) -> Option<&str> {
+        match self {
+            Self::Run {
+                simulator_board_service,
+                ..
+            }
+            | Self::Parse {
+                simulator_board_service,
+                ..
+            } => simulator_board_service.as_deref(),
+            Self::Version => None,
         }
     }
 }
@@ -94,9 +117,27 @@ struct MarathonfileOption {
 }
 
 #[derive(Args)]
+struct SimulatorOptions {
+    /// launchd service that marks an iOS simulator (runtime 18 or later) ready when a replacement for SpringBoard
+    /// runs on it, e.g. com.apple.frontboard.systemappservices. Simulators with SpringBoard still wait for SpringBoard
+    #[arg(long = "simulatorBoardService", value_parser = service_name, allow_hyphen_values = true, value_name = "NAME")]
+    simulator_board_service: Option<String>,
+}
+
+/// The name is compared with one column of `launchctl print`, so a name with whitespace could never match.
+fn service_name(value: &str) -> Result<String, String> {
+    if value.is_empty() || value.starts_with('-') || value.contains(char::is_whitespace) {
+        return Err("expected a launchd service name".into());
+    }
+    Ok(value.to_owned())
+}
+
+#[derive(Args)]
 struct RunOptions {
     #[command(flatten)]
     file: MarathonfileOption,
+    #[command(flatten)]
+    simulator: SimulatorOptions,
     /// Enable / Disable anonymous analytics tracking. Enabled by default.
     #[arg(long = "analyticsTracking", default_value = "true", action = clap::ArgAction::Set,
           value_parser = to_boolean, allow_hyphen_values = true, value_name = "VALUE")]
@@ -113,6 +154,7 @@ impl RunOptions {
             marathonfile: file_path(&self.file.marathonfile),
             analytics_tracking: self.analytics_tracking,
             bugsnag_reporting: self.bugsnag_reporting,
+            simulator_board_service: self.simulator.simulator_board_service,
         }
     }
 }
@@ -121,6 +163,8 @@ impl RunOptions {
 struct ParseOptions {
     #[command(flatten)]
     file: MarathonfileOption,
+    #[command(flatten)]
+    simulator: SimulatorOptions,
     /// Output file name without extension. Will be in the outputDir with .yml extension
     #[arg(short = 'o', long = "output", allow_hyphen_values = true, value_name = "NAME")]
     output_file_name: Option<String>,
@@ -244,6 +288,7 @@ pub fn parse(args: &[String]) -> Invocation {
             marathonfile: file_path(&parse.file.marathonfile),
             output_file_name: parse.output_file_name,
             include_flaky_tests: parse.include_flaky_tests,
+            simulator_board_service: parse.simulator.simulator_board_service,
         },
     })
 }

@@ -95,6 +95,14 @@ impl CliRunner for StubRunner {
             "construct analyticsTracking={} bugsnagReporting={}",
             configuration.analytics_tracking, configuration.bugsnag_reporting
         ));
+        if let marathon_config::VendorConfiguration::Ios(ios) = &configuration.vendor_configuration
+            && let Some(service) = &ios.simulator_board_service
+        {
+            self.seen
+                .lock()
+                .unwrap()
+                .push(format!("simulatorBoardService={service}"));
+        }
         let outcome = self.construct.clone()?;
         Ok(Box::new(StubRun {
             outcome,
@@ -360,6 +368,27 @@ fn run_flags_reach_the_configuration_merge() {
         Ok(Outcome::Succeed(true)),
     );
     assert_eq!(r.seen[0], "construct analyticsTracking=true bugsnagReporting=false");
+}
+
+#[test]
+fn simulator_board_service_reaches_the_ios_configuration_and_warns_on_other_vendors_d110() {
+    const IGNORED: &str = "WARN marathon_cli::application: --simulatorBoardService applies to iOS simulators only";
+    let top = "uncompletedTestRetryQuota: 5\n";
+    for command in ["run", "parse"] {
+        for vendor in ["iOS", "macOS", "Android"] {
+            let args = [command, "--simulatorBoardService", "a.board"];
+            let r = marathon(&args, &vendor_config(top, vendor, ""), Ok(Outcome::Succeed(true)));
+            let case = format!("{command} {vendor}: {}", r.stdout);
+            let ios = vendor == "iOS";
+            assert_eq!(r.exit, 0, "{case}");
+            assert_eq!(
+                r.seen.iter().any(|s| s == "simulatorBoardService=a.board"),
+                ios,
+                "{case}"
+            );
+            assert_eq!(r.stdout.contains(IGNORED), !ios, "{case}");
+        }
+    }
 }
 
 #[test]

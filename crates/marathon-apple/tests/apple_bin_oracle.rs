@@ -448,10 +448,12 @@ async fn run(case: &str, e: &AppleBinaryEnvironment, c: &VendorContext) -> Vendo
         "sim.erase.all" => json!(sim.simulator.erase_all(c).await?),
         "sim.erase.one" => json!(sim.simulator.erase_udid("U", c).await?),
         "sim.erase.empty" => json!(sim.simulator.erase(&[], c).await?),
-        "sim.running.15" => json!(sim.simulator.is_running("U", "15.5", c).await?),
-        "sim.running.16" => json!(sim.simulator.is_running("U", "16.0", c).await?),
-        "sim.running" if case == "sim.running/blank-token" => json!(sim.simulator.is_running("U", "17.0", c).await?),
-        "sim.running" => json!(sim.simulator.is_running("U", parts[1], c).await?),
+        "sim.running.15" => json!(sim.simulator.is_running("U", "15.5", None, c).await?),
+        "sim.running.16" => json!(sim.simulator.is_running("U", "16.0", None, c).await?),
+        "sim.running" if case == "sim.running/blank-token" => {
+            json!(sim.simulator.is_running("U", "17.0", None, c).await?)
+        }
+        "sim.running" => json!(sim.simulator.is_running("U", parts[1], None, c).await?),
         "io.screenshot" => json!(
             sim.io
                 .screenshot("U", R, ScreenshotType::Jpeg, Display::External, Mask::Black, c)

@@ -419,7 +419,7 @@ async fn wrapper(id: &str, argv: &[String], e: Arc<dyn CommandExecutor>) -> Resu
         }
         "springboard-16plus" => {
             // The form is the probe of runtimes 16 and 17; D46 gives 18 and later `print user/foreground`.
-            v(env.xcrun.simctl.simulator.is_running(UDID, "17.5", &c).await)?;
+            v(env.xcrun.simctl.simulator.is_running(UDID, "17.5", None, &c).await)?;
         }
         "screenshot-png" => {
             assert!(v(env

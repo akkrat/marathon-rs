@@ -8,6 +8,8 @@ use jcompat::regex_patterns::UDID;
 use marathon_core::{error::VendorResult, vendor::VendorContext};
 use std::collections::BTreeMap;
 
+const SPRINGBOARD_SERVICES: &str = "com.apple.springboard.services";
+
 pub struct SimulatorService {
     service: SimctlService,
     _logger: Component,
@@ -108,7 +110,17 @@ impl SimulatorService {
     /// `M A`/`M D` line before `com.apple.springboard.services` in about 100 KB instead of the 10-20
     /// MB of `dumpstate`. Runtimes 16 and 17 were not measured and keep `dumpstate`; an unparsable
     /// version keeps the `print system` path below.
-    pub async fn is_running(&self, udid: &str, runtime_version: &str, context: &VendorContext) -> VendorResult<bool> {
+    ///
+    /// D110: `board_service` decides from runtime 18 on, and only while SpringBoard's own service is not registered.
+    /// A stock simulator registers both from its first `print` that answers, and its FrontBoard service starts 12 to
+    /// 18 s before SpringBoard's, so there the named service would report ready too early (docs/wp/x134-findings.md).
+    pub async fn is_running(
+        &self,
+        udid: &str,
+        runtime_version: &str,
+        board_service: Option<&str>,
+        context: &VendorContext,
+    ) -> VendorResult<bool> {
         // Approved P1: ASCII digits only.
         let major = kt::substring_before(runtime_version, ".").parse::<i32>().ok();
         let timeout = self.service.timeouts().shell;
@@ -131,13 +143,23 @@ impl SimulatorService {
         else {
             return Ok(false);
         };
+        if let Some(service) = board_service
+            && major.is_some_and(|major| major >= 18)
+            && !result.stdout.iter().any(|line| line.contains(SPRINGBOARD_SERVICES))
+        {
+            // `<port> M <state> <name>`: the whole name, as `launchctl` also prints longer names that start with it.
+            return Ok(result.stdout.iter().any(|line| {
+                let mut columns = line.split_whitespace().rev();
+                columns.next() == Some(service) && columns.next() == Some("A")
+            }));
+        }
         // A: started, D: starting.
         Ok(result
             .stdout
             .iter()
-            .filter(|line| line.contains("com.apple.springboard.services"))
+            .filter(|line| line.contains(SPRINGBOARD_SERVICES))
             .filter_map(|line| {
-                kt::substring_before(line, "com.apple.springboard.services")
+                kt::substring_before(line, SPRINGBOARD_SERVICES)
                     .split(' ')
                     .map(kt::trim)
                     .rfind(|token| !kt::is_blank(token))

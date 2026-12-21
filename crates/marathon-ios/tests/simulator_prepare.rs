@@ -83,6 +83,66 @@ async fn the_readiness_probe_of_a_runtime_18_simulator_is_launchctl_print_user_f
     h.finish(&[d]).await;
     Ok(())
 }
+/// D110 on runtime 18.6, the harness's: with the option set, what each probe output says about readiness.
+#[tokio::test(start_paused = true)]
+async fn a_named_board_service_decides_only_without_a_registered_springboard_d110() -> TestResult {
+    const BOARD: &str = "com.apple.frontboard.systemappservices";
+    const STOCK_BOARD_STARTED: &str = "0x3303    M   A   com.apple.frontboard.systemappservices";
+    for (service, lines, ready) in [
+        (Some(BOARD), &[STOCK_BOARD_STARTED][..], true),
+        (
+            Some(BOARD),
+            &["0x3303    M   D   com.apple.frontboard.systemappservices"],
+            false,
+        ),
+        // A stock simulator: FrontBoard's service starts seconds before SpringBoard's.
+        (
+            Some(BOARD),
+            &[STOCK_BOARD_STARTED, "0x4703    M   D   com.apple.springboard.services"],
+            false,
+        ),
+        (
+            Some(BOARD),
+            &[STOCK_BOARD_STARTED, "0x4703    M   A   com.apple.springboard.services"],
+            true,
+        ),
+        (
+            Some(BOARD),
+            &["0x3303 M A com.apple.frontboard.systemappservices.other"],
+            false,
+        ),
+        (
+            Some(BOARD),
+            &["0x3303 M A other.com.apple.frontboard.systemappservices"],
+            false,
+        ),
+        (Some(BOARD), &[], false),
+        (None, &[STOCK_BOARD_STARTED], false),
+    ] {
+        let h = Harness::new(|ios| ios.simulator_board_service = service.map(str::to_owned))?;
+        let d = h.device().await?;
+        let plan = h.boot.clone();
+        *h.worker.before.lock().unwrap() = Arc::new(move |c| {
+            let reply = if c.get(4).is_some_and(|s| s == "launchctl") {
+                Some(CommandResult {
+                    stdout: lines.iter().map(|line| (*line).to_owned()).collect(),
+                    stderr: vec![],
+                    exit_code: Some(0),
+                })
+            } else {
+                plan.answer(&c)
+            };
+            Box::pin(async move { Ok(reply) })
+        });
+        assert_eq!(
+            d.is_running(&h.services.context).await.unwrap(),
+            ready,
+            "{service:?} {lines:?}"
+        );
+        h.finish(&[d]).await;
+    }
+    Ok(())
+}
 #[tokio::test(start_paused = true)]
 async fn one_failed_or_timed_out_probe_costs_one_more_poll_and_no_new_boot_d38() -> TestResult {
     for exit_code in [Some(1), None] {

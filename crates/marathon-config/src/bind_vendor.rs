@@ -1968,6 +1968,7 @@ pub fn bind_ios_configuration(value: Value<'_>) -> Result<Option<IosConfiguratio
             signing: signing.required("signing")?,
             skip_copying_derived_data: skip_derived.required("skipCopyingDerivedData")?,
             max_batches_without_progress: max_batches.required("maxBatchesWithoutProgress")?,
+            simulator_board_service: None,
         })
     })
 }
