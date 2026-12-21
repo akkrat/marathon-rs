@@ -15,8 +15,9 @@ changes are required. Everything else is as in
   before it uses a simulator, so one that runs a replacement home screen never became ready and was dropped after
   `bootWait`. `--simulatorBoardService <NAME>`, on `run` and `parse`, names the service to wait for on such a
   simulator, for example `com.apple.frontboard.systemappservices`. Simulators that have SpringBoard still wait for
-  SpringBoard, so both kinds can share a pool. The option applies to iOS 18 runtimes and later, and other vendors
-  ignore it with a warning. The JVM version rejects it, so remove it when rolling back. See the
+  SpringBoard, so both kinds can share a pool (checked on iOS 18.6 and 27.0). The option applies to iOS 18 runtimes
+  and later, and other vendors ignore it with a warning. The JVM version rejects it, so remove it when rolling back.
+  See the
   [migration guide](https://github.com/akkrat/marathon-rs/blob/main/docs/migration.md#simulators-without-springboard).
 
 ### Evidence

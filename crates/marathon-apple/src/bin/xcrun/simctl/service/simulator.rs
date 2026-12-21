@@ -112,8 +112,9 @@ impl SimulatorService {
     /// version keeps the `print system` path below.
     ///
     /// D110: `board_service` decides from runtime 18 on, and only while SpringBoard's own service is not registered.
-    /// A stock simulator registers both from its first `print` that answers, and its FrontBoard service starts 12 to
-    /// 18 s before SpringBoard's, so there the named service would report ready too early (docs/wp/x134-findings.md).
+    /// The stock 18.6 and 27.0 simulators measured registered both in the first `print` that answered, and FrontBoard's
+    /// service started 12 to 18 s before SpringBoard's, so there the named service would report ready too early
+    /// (docs/wp/x134-findings.md).
     pub async fn is_running(
         &self,
         udid: &str,
@@ -145,9 +146,12 @@ impl SimulatorService {
         };
         if let Some(service) = board_service
             && major.is_some_and(|major| major >= 18)
-            && !result.stdout.iter().any(|line| line.contains(SPRINGBOARD_SERVICES))
+            && !result
+                .stdout
+                .iter()
+                .any(|line| line.split_whitespace().next_back() == Some(SPRINGBOARD_SERVICES))
         {
-            // `<port> M <state> <name>`: the whole name, as `launchctl` also prints longer names that start with it.
+            // `<port> M <state> <name>`: whole names, as `launchctl` also prints longer names that start with these.
             return Ok(result.stdout.iter().any(|line| {
                 let mut columns = line.split_whitespace().rev();
                 columns.next() == Some(service) && columns.next() == Some("A")

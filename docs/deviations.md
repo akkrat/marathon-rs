@@ -3577,9 +3577,11 @@ See [the migration note](migration.md#redundant-parallel-attempts) and [WP x132 
 registers it, so marathon dropped such a simulator after `bootWait` although it had booted.
 
 `--simulatorBoardService <NAME>`, on `run` and `parse`, names the service to wait for instead. SpringBoard's service
-still decides wherever it is registered: an ordinary simulator starts `com.apple.frontboard.systemappservices` 12 to
-18 s before SpringBoard is ready, so that name alone would start tests too early there. The option applies from
-runtime 18 on; earlier runtimes use other probes and ignore it. On other vendors it is ignored with a warning. It is
+still decides wherever it is registered. The ordinary 18.6 and 27.0 simulators measured registered both services
+together and started `com.apple.frontboard.systemappservices` 12 to 18 s before SpringBoard was ready, so that name
+alone would start tests too early there. A runtime that registered SpringBoard's service later than the named one
+could be reported ready early; none was seen, and only runs that pass the option are exposed. It applies from runtime
+18 on; earlier runtimes use other probes and ignore it. On other vendors it is ignored with a warning. It is
 not a Marathonfile property, so a Marathonfile stays valid for every version, and the Kotlin CLI rejects the option.
 
 See [the migration note](migration.md#simulators-without-springboard) and [WP x134 findings](wp/x134-findings.md).

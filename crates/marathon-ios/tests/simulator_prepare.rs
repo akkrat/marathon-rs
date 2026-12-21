@@ -116,6 +116,14 @@ async fn a_named_board_service_decides_only_without_a_registered_springboard_d11
             &["0x3303 M A other.com.apple.frontboard.systemappservices"],
             false,
         ),
+        // Only SpringBoard's exact name takes the decision away from the named service.
+        (
+            Some(BOARD),
+            &[STOCK_BOARD_STARTED, "0x4703 M D com.apple.springboard.services.helper"],
+            true,
+        ),
+        // SpringBoard is enough on a stock simulator that has no service of the given name.
+        (Some(BOARD), &["0x4703    M   A   com.apple.springboard.services"], true),
         (Some(BOARD), &[], false),
         (None, &[STOCK_BOARD_STARTED], false),
     ] {
@@ -140,6 +148,33 @@ async fn a_named_board_service_decides_only_without_a_registered_springboard_d11
             "{service:?} {lines:?}"
         );
         h.finish(&[d]).await;
+    }
+    Ok(())
+}
+/// Runtime 17's probe asks for the SpringBoard job itself, so a named service must not decide there.
+#[tokio::test(start_paused = true)]
+async fn a_named_board_service_is_ignored_before_runtime_18_d110() -> TestResult {
+    const BOARD: &str = "com.apple.frontboard.systemappservices";
+    let h = Harness::new(|_| {})?;
+    *h.worker.before.lock().unwrap() = Arc::new(|_| {
+        Box::pin(async {
+            Ok(Some(CommandResult {
+                stdout: vec![format!("0x3303    M   A   {BOARD}")],
+                stderr: vec![],
+                exit_code: Some(0),
+            }))
+        })
+    });
+    let bin = support::bin(h.worker.clone(), h.services.logging.clone());
+    for (runtime, ready) in [("17.5", false), ("18.6", true)] {
+        let running = bin
+            .xcrun
+            .simctl
+            .simulator
+            .is_running("a", runtime, Some(BOARD), &h.services.context)
+            .await
+            .unwrap();
+        assert_eq!(running, ready, "{runtime}");
     }
     Ok(())
 }

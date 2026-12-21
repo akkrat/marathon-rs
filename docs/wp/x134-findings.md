@@ -16,11 +16,14 @@ Two boots each of new stock iPhone 15 Pro simulators, polled without a pause, se
 | 18.6 | 1.2 / 0.7 | 2.2 / 1.3 | 14.1 / 17.9 |
 | 27.0 | 2.9 / 0.8 | 9.4 / 4.8 | 27.3 / 18.0 |
 
-On a stock simulator the FrontBoard service is active 12 to 18 s before SpringBoard. Accepting either name would
-report every ordinary simulator ready too early. Both names appear in the same first answer, so "SpringBoard's service
-is not registered" tells the two kinds apart, and one option value is safe in a pool that has both.
+On these simulators the FrontBoard service was active 12 to 18 s before SpringBoard, so accepting either name would
+report ordinary simulators ready too early. Both names were in the same first answer in all four boots, so "SpringBoard's
+service is not registered" told the two kinds apart. This is an observation, not a guarantee of launchd: a runtime that
+registered SpringBoard's service later than the named one could be reported ready early. Only runs that pass the option
+are exposed.
 
-The named service must match the whole last column and be in state `A`. SpringBoard's own line keeps D46's parser.
+Both names are compared with the whole last column, and the named service must be in state `A`. Once SpringBoard's
+service is registered, or without the option, D46's parser decides as before.
 Runtimes 16 and 17 ask for the SpringBoard job itself and older ones for `print system`; neither was measured with a
 replacement, so the option does not change them.
 
@@ -30,7 +33,8 @@ Marathonfile property would also make the file unreadable for older versions.
 ## Verification
 
 - `a_named_board_service_decides_only_without_a_registered_springboard_d110` covers the stock and replaced outputs,
-  longer names containing the given one, an empty output and no option.
+  longer names containing either service, an empty output and no option.
+  `a_named_board_service_is_ignored_before_runtime_18_d110` covers the older probe.
   `simulator_board_service_reaches_the_ios_configuration_and_warns_on_other_vendors_d110` and
   `simulator_board_service_is_taken_by_run_and_parse_and_logged_only_when_given_d110` cover the command line.
 - Real run, iOS 18.6 (22G86), Xcode 27.3: one pool with a stock simulator and one whose SpringBoard was replaced,
