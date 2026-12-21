@@ -2,6 +2,33 @@
 
 The section for a version becomes the text of its GitHub release, which carries the date.
 
+## 0.16.0-rc.1
+
+The first release candidate of 0.16.0, a pre-release for trial runs. It adds one command-line option for iOS
+simulators whose SpringBoard was replaced by another tool. Without the option nothing changes. No Marathonfile
+changes are required. Everything else is as in
+[0.15.9](https://github.com/akkrat/marathon-rs/blob/main/CHANGELOG.md#0159).
+
+### iOS
+
+- **Simulators without SpringBoard can run tests (D110).** Marathon waits for SpringBoard's own launchd service
+  before it uses a simulator, so one that runs a replacement home screen never became ready and was dropped after
+  `bootWait`. `--simulatorBoardService <NAME>`, on `run` and `parse`, names the service to wait for on such a
+  simulator, for example `com.apple.frontboard.systemappservices`. Simulators that have SpringBoard still wait for
+  SpringBoard, so both kinds can share a pool. The option applies to iOS 18 runtimes and later, and other vendors
+  ignore it with a warning. The JVM version rejects it, so remove it when rolling back. See the
+  [migration guide](https://github.com/akkrat/marathon-rs/blob/main/docs/migration.md#simulators-without-springboard).
+
+### Evidence
+
+- **Real simulators (x134).** On iOS 18.6 with Xcode 27.3, one local pool held a stock simulator and one with a
+  replaced SpringBoard; all 8 UI test attempts passed. The same replaced setup without the option never became ready
+  and the run failed. On stock iOS 18.6 and 27.0 simulators the FrontBoard service started 12 to 18 s before
+  SpringBoard's, which is why SpringBoard decides wherever it is present.
+  [Findings](https://github.com/akkrat/marathon-rs/blob/main/docs/wp/x134-findings.md)
+- CI runs the repository gate on macOS and Linux before the release is published.
+- Not exercised before this pre-release: the option on SSH workers, on iOS 26 or 27 replacements, or on a CI farm.
+
 ## 0.15.9
 
 This release keeps a single incomplete copy from deciding a test that other copies can still pass, and makes
