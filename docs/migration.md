@@ -347,9 +347,10 @@ marathon run -m Marathonfile --simulatorBoardService com.apple.frontboard.system
 ```
 
 To find the name, run `xcrun simctl spawn <udid> launchctl print user/foreground` on a booted simulator; the state
-column of a started service is `A`. Ordinary simulators in the same run still wait for SpringBoard; this was checked
-on iOS 18.6 and 27.0. Pass the option only when some simulators have no SpringBoard. `parse` takes it as well. The JVM
-version rejects it, so remove it when rolling back (D110).
+column of a started service is `A`. A simulator that has registered SpringBoard's service still waits for it: the
+stock iOS 18.6 and 27.0 simulators measured registered both from the first answer, and a pool with both kinds ran on
+18.6. Pass the option only when some simulators have no SpringBoard. `parse` takes it as well. The JVM version rejects
+it, so remove it when rolling back (D110).
 
 ### iOS device log compression
 
