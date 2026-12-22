@@ -112,6 +112,7 @@ pub struct TestRootFactory<'a> {
     skip_copying_derived_data: bool,
     runtime: Arc<dyn VendorRuntime>,
     code_coverage: Option<std::path::PathBuf>,
+    disable_main_thread_checker: bool,
 }
 impl<'a> TestRootFactory<'a> {
     pub fn new(
@@ -128,10 +129,15 @@ impl<'a> TestRootFactory<'a> {
             skip_copying_derived_data,
             runtime,
             code_coverage: None,
+            disable_main_thread_checker: false,
         }
     }
     pub fn with_code_coverage(mut self, xctestrun: Option<std::path::PathBuf>) -> Self {
         self.code_coverage = xctestrun;
+        self
+    }
+    pub fn with_disable_main_thread_checker(mut self, disable: bool) -> Self {
+        self.disable_main_thread_checker = disable;
         self
     }
     /// Must be awaited through completion on the vendor runtime, including cancellation cleanup.
@@ -407,6 +413,9 @@ impl<'a> TestRootFactory<'a> {
         params.product_module_name = Some(bundle.test_bundle_id().into());
         params.system_attachment_lifetime = Some(self.xcresult.attachments.system_attachment_lifetime.value().into());
         params.user_attachment_lifetime = Some(self.xcresult.attachments.user_attachment_lifetime.value().into());
+        if self.disable_main_thread_checker {
+            params.ui_target_app_main_thread_checker_enabled = Some(false);
+        }
         let target = TestTarget::with_artifact_reinstall(params);
         let coverage = if let Some(path) = &self.code_coverage {
             let path = path.clone();

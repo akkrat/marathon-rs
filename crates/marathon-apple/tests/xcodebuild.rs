@@ -179,3 +179,100 @@ async fn the_request_keeps_the_variable_in_its_env_and_out_of_its_command_d32() 
         Some("YES")
     );
 }
+
+#[tokio::test]
+async fn low_memory_tier1_adds_arch_destination_and_extra_env() {
+    let (xcodebuild, executor) = xcodebuild(CommandResult {
+        stdout: vec![],
+        stderr: vec![],
+        exit_code: Some(0),
+    });
+    let mut request = TestRequest::new("/tmp/marathon/udid", "/tmp/marathon/udid/marathon.xctestrun", false);
+    request.destination_arch = Some("arm64".into());
+    request
+        .extra_env
+        .insert("XCODE_USER_DEFAULTS_FILE".into(), "/tmp/marathon/defaults.plist".into());
+    request.extra_env.insert("MallocSpaceEfficient".into(), "1".into());
+    xcodebuild
+        .test_without_building("udid", Sdk::IphoneSimulator, &request, &[], &context())
+        .await
+        .unwrap();
+    let cmd = &executor.commands.lock().unwrap()[0];
+    assert!(
+        cmd.windows(2)
+            .any(|w| w[0] == "-destination" && w[1] == "'platform=iOS Simulator,arch=arm64,id=udid'"),
+        "unexpected command: {cmd:?}"
+    );
+    let env = &executor.envs.lock().unwrap()[0];
+    assert_eq!(env.get("NSUnbufferedIO").map(String::as_str), Some("YES"));
+    assert_eq!(
+        env.get("XCODE_USER_DEFAULTS_FILE").map(String::as_str),
+        Some("/tmp/marathon/defaults.plist")
+    );
+    assert_eq!(env.get("MallocSpaceEfficient").map(String::as_str), Some("1"));
+}
+
+#[tokio::test]
+async fn xctrun_lite_dispatches_warm_runner_instead_of_xcodebuild() {
+    let (xcodebuild, executor) = xcodebuild(CommandResult {
+        stdout: vec![],
+        stderr: vec![],
+        exit_code: Some(0),
+    });
+    let mut request = TestRequest::new("/tmp/marathon/udid", "/tmp/marathon/udid/marathon.xctestrun", false);
+    request.test_target_name = Some("UITests".into());
+    request.tests = Some(vec![marathon_core::model::Test {
+        pkg: "UITests".into(),
+        clazz: "SampleTests".into(),
+        method: "testExample".into(),
+        meta_properties: vec![],
+    }]);
+    request.xctrun_lite = Some(marathon_apple::test::XctrunLiteRequest {
+        binary: "/opt/bin/xctrun_lite".into(),
+        socket: "/tmp/xctrun-udid.sock".into(),
+        allure_out: Some("/tmp/marathon/udid/b1.xcresult".into()),
+        reinstall_app: true,
+    });
+    request
+        .extra_env
+        .insert("DEVELOPER_DIR".into(), "/Applications/Xcode2660.app/Contents/Developer".into());
+    let test_args = map(&[
+        ("-test-timeouts-enabled", "YES"),
+        ("-default-test-execution-time-allowance", "120"),
+        ("-maximum-test-execution-time-allowance", "300"),
+    ]);
+    xcodebuild
+        .test_without_building("udid", Sdk::IphoneSimulator, &request, &test_args, &context())
+        .await
+        .unwrap();
+    assert_eq!(
+        executor.commands.lock().unwrap()[0],
+        args(&[
+            "/opt/bin/xctrun_lite",
+            "--udid",
+            "udid",
+            "--xctestrun",
+            "/tmp/marathon/udid/marathon.xctestrun",
+            "--socket",
+            "/tmp/xctrun-udid.sock",
+            "--timeout",
+            "1780",
+            "--allure-out",
+            "/tmp/marathon/udid/b1.xcresult",
+            "--reinstall-app",
+            "--test-timeouts-enabled",
+            "YES",
+            "--default-test-timeout",
+            "120",
+            "--max-test-timeout",
+            "300",
+            "'-only-testing:UITests/SampleTests/testExample'",
+        ])
+    );
+    let env = &executor.envs.lock().unwrap()[0];
+    assert_eq!(env.get("NSUnbufferedIO").map(String::as_str), Some("YES"));
+    assert_eq!(
+        env.get("DEVELOPER_DIR").map(String::as_str),
+        Some("/Applications/Xcode2660.app/Contents/Developer")
+    );
+}

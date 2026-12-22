@@ -297,6 +297,64 @@ impl AppleSimulatorDevice {
             }),
         }
     }
+    pub(crate) fn xctrun_lite_socket(&self) -> String {
+        format!("/tmp/xctrun-{}.sock", self.udid)
+    }
+
+    pub(crate) fn low_memory_defaults_plist(&self) -> String {
+        format!("{}/xcodebuild_defaults.plist", self.storage_path)
+    }
+
+    pub(crate) async fn prepare_low_memory_xcodebuild(&self, context: &VendorContext) -> VendorResult<()> {
+        let empty_pp = format!("{}/empty_pp", self.storage_path);
+        self.remote.create_remote_directory(Some(&empty_pp), context).await?;
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\">\n\
+             <dict>\n\
+             \t<key>DVTProvisioningProfileSearchPath</key>\n\
+             \t<string>{empty_pp}</string>\n\
+             </dict>\n\
+             </plist>\n"
+        );
+        let dst = self.low_memory_defaults_plist();
+        let written = write_file(
+            self.commands.as_ref(),
+            plist.as_bytes(),
+            &dst,
+            Duration::of_seconds(30),
+            context.clone(),
+            &self.services.logging,
+        )
+        .await?;
+        if written {
+            self.state().low_memory_defaults_ready = true;
+        } else {
+            self.state().low_memory_defaults_ready = false;
+            self.log(
+                Level::WARN,
+                format!("Failed to write xcodebuild user defaults plist to {dst}"),
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn stop_xctrun_lite_best_effort(&self, binary: &str, context: &VendorContext) {
+        let _ = self
+            .execute_worker_command(
+                vec![
+                    binary.to_owned(),
+                    "--stop".to_owned(),
+                    "--socket".to_owned(),
+                    self.xctrun_lite_socket(),
+                ],
+                context,
+            )
+            .await;
+    }
+
     pub async fn import_media(&self, remote_path: &str, context: &VendorContext) -> VendorResult<bool> {
         Ok(self
             .bin
@@ -398,6 +456,42 @@ impl AppleDevice for AppleSimulatorDevice {
                 state.sessions.retain(|s| s.ended() != Some(true));
                 state.sessions.push(session.clone());
                 state.last_session = Some(session.clone());
+            }
+            let mut request = request;
+            if let Some(bin) = &self.services.vendor.xctrun_lite
+                && request.tests.as_ref().is_some_and(|t| !t.is_empty())
+            {
+                request.xctrun_lite = Some(marathon_apple::test::XctrunLiteRequest {
+                    binary: bin.clone(),
+                    socket: self.xctrun_lite_socket(),
+                    allure_out: request.xcresult.clone(),
+                    reinstall_app: self.services.vendor.data_container_clear,
+                });
+                if let Some(dev_dir) = self
+                    .state()
+                    .env
+                    .as_deref()
+                    .and_then(|env| super::setup::env_value(env, "DEVELOPER_DIR"))
+                {
+                    request.extra_env.insert("DEVELOPER_DIR".to_owned(), dev_dir);
+                }
+            } else if self.services.vendor.low_memory_xcodebuild {
+                if self.state().low_memory_defaults_ready {
+                    request
+                        .extra_env
+                        .insert("XCODE_USER_DEFAULTS_FILE".to_owned(), self.low_memory_defaults_plist());
+                }
+                request
+                    .extra_env
+                    .insert("MallocSpaceEfficient".to_owned(), "1".to_owned());
+                request
+                    .extra_env
+                    .insert("MallocAggressiveMadvise".to_owned(), "1".to_owned());
+                request.extra_env.insert("MallocLargeCache".to_owned(), "0".to_owned());
+                request.extra_env.insert("MallocNanoZone".to_owned(), "0".to_owned());
+                if self.arch() == marathon_apple::model::Arch::arm64 {
+                    request.destination_arch = Some("arm64".to_owned());
+                }
             }
             let args = self
                 .services

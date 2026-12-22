@@ -13,12 +13,16 @@ pub enum CliConfiguration {
         analytics_tracking: bool,
         bugsnag_reporting: bool,
         simulator_board_service: Option<String>,
+        low_memory_xcodebuild: bool,
+        xctrun_lite: Option<String>,
     },
     Parse {
         marathonfile: PathBuf,
         output_file_name: Option<String>,
         include_flaky_tests: bool,
         simulator_board_service: Option<String>,
+        low_memory_xcodebuild: bool,
+        xctrun_lite: Option<String>,
     },
     Version,
 }
@@ -51,6 +55,12 @@ impl CliConfiguration {
         if let Some(service) = self.simulator_board_service() {
             description.push_str(&format!(" simulatorBoardService={service}"));
         }
+        if self.low_memory_xcodebuild() {
+            description.push_str(" lowMemoryXcodebuild=true");
+        }
+        if let Some(path) = self.xctrun_lite() {
+            description.push_str(&format!(" xctrunLite={path}"));
+        }
         description
     }
 
@@ -65,6 +75,25 @@ impl CliConfiguration {
                 simulator_board_service,
                 ..
             } => simulator_board_service.as_deref(),
+            Self::Version => None,
+        }
+    }
+
+    pub fn low_memory_xcodebuild(&self) -> bool {
+        match self {
+            Self::Run {
+                low_memory_xcodebuild, ..
+            }
+            | Self::Parse {
+                low_memory_xcodebuild, ..
+            } => *low_memory_xcodebuild,
+            Self::Version => false,
+        }
+    }
+
+    pub fn xctrun_lite(&self) -> Option<&str> {
+        match self {
+            Self::Run { xctrun_lite, .. } | Self::Parse { xctrun_lite, .. } => xctrun_lite.as_deref(),
             Self::Version => None,
         }
     }
@@ -122,12 +151,27 @@ struct SimulatorOptions {
     /// runs on it, e.g. com.apple.frontboard.systemappservices. Simulators with SpringBoard still wait for SpringBoard
     #[arg(long = "simulatorBoardService", value_parser = service_name, allow_hyphen_values = true, value_name = "NAME")]
     simulator_board_service: Option<String>,
+    /// Reduce xcodebuild RAM and CPU overhead on iOS simulators (skip provisioning profile scan, tune libmalloc,
+    /// pin simulator arch, and disable Main Thread Checker)
+    #[arg(long = "lowMemoryXcodebuild", default_value = "false", action = clap::ArgAction::Set,
+          value_parser = to_boolean, allow_hyphen_values = true, value_name = "VALUE")]
+    low_memory_xcodebuild: bool,
+    /// Path to `xctrun_lite` on the worker to replace `xcodebuild` with a persistent warm XCTRunner daemon
+    #[arg(long = "xctrunLite", value_parser = non_empty_path, allow_hyphen_values = true, value_name = "PATH")]
+    xctrun_lite: Option<String>,
 }
 
 /// The name is compared with one column of `launchctl print`, so a name with whitespace could never match.
 fn service_name(value: &str) -> Result<String, String> {
     if value.is_empty() || value.starts_with('-') || value.contains(char::is_whitespace) {
         return Err("expected a launchd service name".into());
+    }
+    Ok(value.to_owned())
+}
+
+fn non_empty_path(value: &str) -> Result<String, String> {
+    if value.trim().is_empty() || value.starts_with('-') {
+        return Err("expected a path to xctrun_lite".into());
     }
     Ok(value.to_owned())
 }
@@ -155,6 +199,8 @@ impl RunOptions {
             analytics_tracking: self.analytics_tracking,
             bugsnag_reporting: self.bugsnag_reporting,
             simulator_board_service: self.simulator.simulator_board_service,
+            low_memory_xcodebuild: self.simulator.low_memory_xcodebuild,
+            xctrun_lite: self.simulator.xctrun_lite,
         }
     }
 }
@@ -289,6 +335,8 @@ pub fn parse(args: &[String]) -> Invocation {
             output_file_name: parse.output_file_name,
             include_flaky_tests: parse.include_flaky_tests,
             simulator_board_service: parse.simulator.simulator_board_service,
+            low_memory_xcodebuild: parse.simulator.low_memory_xcodebuild,
+            xctrun_lite: parse.simulator.xctrun_lite,
         },
     })
 }

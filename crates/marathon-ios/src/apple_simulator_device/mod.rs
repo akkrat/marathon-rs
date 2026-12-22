@@ -154,6 +154,7 @@ struct State {
     /// turn before launching and holds it until its run has ended (`done`), that is until its exit was observed or it
     /// was given up as unconfirmed. No other video recording on the device launches meanwhile.
     video_holder: Option<Arc<recording::Recording>>,
+    low_memory_defaults_ready: bool,
 }
 impl State {
     /// U179, D91, D93: why no new batch, preparation or send may start, if none may: disposal, or the run's stop.
@@ -276,6 +277,7 @@ impl AppleSimulatorDevice {
             sessions: Vec::new(),
             recordings: Vec::new(),
             video_holder: None,
+            low_memory_defaults_ready: false,
         };
         Arc::new_cyclic(move |me| Self {
             me: me.clone(),

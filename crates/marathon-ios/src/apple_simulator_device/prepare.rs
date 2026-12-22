@@ -176,9 +176,15 @@ impl AppleSimulatorDevice {
         Ok(())
     }
     async fn prepare_body(&self, started: i64, keep: Vec<String>, context: &VendorContext) -> Result<(), PrepareError> {
+        if let Some(bin) = &self.services.vendor.xctrun_lite {
+            self.stop_xctrun_lite_best_effort(bin, context).await;
+        }
         self.remote.remove_remote_directory(&keep, context).await?;
         self.remote.create_remote_directory(None, context).await?;
         self.remote.create_remote_shared_directory(context).await?;
+        if self.services.vendor.low_memory_xcodebuild {
+            self.prepare_low_memory_xcodebuild(context).await?;
+        }
         self.execute_worker_command(
             vec![
                 "pkill".into(),

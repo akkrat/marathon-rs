@@ -13,7 +13,6 @@ use marathon_core::{
 };
 use marathon_error::FailureKind;
 use marathon_logging::{Component, Level};
-use std::collections::BTreeMap;
 
 pub const COLLECT_TEST_DIAGNOSTICS: &str = "-collect-test-diagnostics";
 /// The first Xcode whose xcodebuild knows [`COLLECT_TEST_DIAGNOSTICS`]. Xcode collects those diagnostics
@@ -73,6 +72,63 @@ impl Xcodebuild {
         xcodebuild_test_args: &[(String, String)],
         context: &VendorContext,
     ) -> VendorResult<CommandSession> {
+        let mut env = request.extra_env.clone();
+        env.insert("NSUnbufferedIO".to_owned(), "YES".to_owned());
+
+        if let Some(xl) = &request.xctrun_lite {
+            let timeout_secs = ((self.test_batch_timeout_millis / 1000) - 20).max(30);
+            let mut command = vec![
+                xl.binary.clone(),
+                "--udid".to_owned(),
+                udid.to_owned(),
+                "--xctestrun".to_owned(),
+                request.remote_xctestrun.clone(),
+                "--socket".to_owned(),
+                xl.socket.clone(),
+                "--timeout".to_owned(),
+                timeout_secs.to_string(),
+            ];
+            if let Some(allure_out) = &xl.allure_out {
+                command.push("--allure-out".to_owned());
+                command.push(allure_out.clone());
+            }
+            if xl.reinstall_app {
+                command.push("--reinstall-app".to_owned());
+            }
+            for (key, value) in xcodebuild_test_args {
+                match key.as_str() {
+                    "-test-timeouts-enabled" if !value.is_empty() => {
+                        command.push("--test-timeouts-enabled".to_owned());
+                        command.push(value.clone());
+                    }
+                    "-default-test-execution-time-allowance" if !value.is_empty() => {
+                        command.push("--default-test-timeout".to_owned());
+                        command.push(value.clone());
+                    }
+                    "-maximum-test-execution-time-allowance" if !value.is_empty() => {
+                        command.push("--max-test-timeout".to_owned());
+                        command.push(value.clone());
+                    }
+                    _ => {}
+                }
+            }
+            command.extend(request.to_xcodebuild_test_filter());
+            self.tools.log(
+                &self.logger,
+                Level::DEBUG,
+                || format!("Running {}", command.join(" ")),
+                None,
+            );
+            let req = self.tools.request_with(
+                command,
+                java_duration_of_millis(self.test_batch_timeout_millis),
+                java_duration_of_millis(self.test_output_timeout_millis),
+                env,
+                Some(request.workdir.clone()),
+            );
+            return self.tools.executor.execute(req, context.clone()).await;
+        }
+
         let mut args = xcodebuild_test_args.to_vec();
         put(
             &mut args,
@@ -87,11 +143,11 @@ impl Xcodebuild {
             "-destination-timeout",
             self.tools.timeouts.test_destination.seconds().to_string(),
         );
-        put(
-            &mut args,
-            "-destination",
-            format!("'platform={},id={udid}'", sdk.destination()),
-        );
+        let destination = match &request.destination_arch {
+            Some(arch) => format!("'platform={},arch={arch},id={udid}'", sdk.destination()),
+            None => format!("'platform={},id={udid}'", sdk.destination()),
+        };
+        put(&mut args, "-destination", destination);
         let mut command = argv(["xcrun", "xcodebuild", "test-without-building", "-xctestrun"]);
         command.push(request.remote_xctestrun.clone());
         command.extend(request.to_xcodebuild_test_filter());
@@ -112,7 +168,7 @@ impl Xcodebuild {
             command,
             java_duration_of_millis(self.test_batch_timeout_millis),
             java_duration_of_millis(self.test_output_timeout_millis),
-            BTreeMap::from([("NSUnbufferedIO".to_owned(), "YES".to_owned())]),
+            env,
             Some(request.workdir.clone()),
         );
         self.tools.executor.execute(request, context.clone()).await

@@ -66,6 +66,8 @@ fn cli_syntax_and_effects() -> TestResult {
             analytics_tracking,
             bugsnag_reporting,
             simulator_board_service,
+            low_memory_xcodebuild,
+            xctrun_lite,
         }) = invocation(args)?
         else {
             panic!("{args:?}")
@@ -73,12 +75,16 @@ fn cli_syntax_and_effects() -> TestResult {
         assert_eq!(marathonfile.to_string_lossy().into_owned(), "Marathonfile");
         assert!(analytics_tracking && bugsnag_reporting);
         assert_eq!(simulator_board_service, None);
+        assert!(!low_memory_xcodebuild);
+        assert_eq!(xctrun_lite, None);
     }
     let Invocation::Execute(CliConfiguration::Parse {
         marathonfile,
         output_file_name,
         include_flaky_tests,
         simulator_board_service,
+        low_memory_xcodebuild,
+        xctrun_lite,
     }) = invocation(&["parse"])?
     else {
         panic!("parse defaults")
@@ -87,6 +93,8 @@ fn cli_syntax_and_effects() -> TestResult {
     assert_eq!(output_file_name, None);
     assert!(!include_flaky_tests);
     assert_eq!(simulator_board_service, None);
+    assert!(!low_memory_xcodebuild);
+    assert_eq!(xctrun_lite, None);
     let Invocation::Execute(CliConfiguration::Run {
         analytics_tracking,
         bugsnag_reporting,
@@ -187,12 +195,16 @@ fn root_options_are_validated_but_not_inherited() -> TestResult {
                 analytics_tracking: true,
                 bugsnag_reporting: true,
                 simulator_board_service: None,
+                low_memory_xcodebuild: false,
+                xctrun_lite: None,
             },
             "parse" => CliConfiguration::Parse {
                 marathonfile: "Marathonfile".into(),
                 output_file_name: None,
                 include_flaky_tests: false,
                 simulator_board_service: None,
+                low_memory_xcodebuild: false,
+                xctrun_lite: None,
             },
             _ => CliConfiguration::Version,
         };
@@ -205,6 +217,8 @@ fn root_options_are_validated_but_not_inherited() -> TestResult {
             analytics_tracking: true,
             bugsnag_reporting: false,
             simulator_board_service: None,
+            low_memory_xcodebuild: false,
+            xctrun_lite: None,
         })
     );
     assert!(matches!(
@@ -243,6 +257,8 @@ fn repeated_options_keep_the_last_value() -> TestResult {
                 analytics_tracking: true,
                 bugsnag_reporting: false,
                 simulator_board_service: None,
+                low_memory_xcodebuild: false,
+                xctrun_lite: None,
             })
         );
     }
@@ -267,6 +283,8 @@ fn repeated_options_keep_the_last_value() -> TestResult {
             output_file_name: Some("last".into()),
             include_flaky_tests: false,
             simulator_board_service: None,
+            low_memory_xcodebuild: false,
+            xctrun_lite: None,
         })
     );
     assert!(matches!(invocation(&["-m", "first", "-m"])?, Invocation::UsageError(_)));
@@ -290,6 +308,52 @@ fn simulator_board_service_is_taken_by_run_and_parse_and_logged_only_when_given_
         assert_eq!(
             named.log_description(),
             format!("{} simulatorBoardService=a.board", plain.log_description())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn low_memory_xcodebuild_and_xctrun_lite_cli_options() -> TestResult {
+    for bad in [
+        &["run", "--lowMemoryXcodebuild"][..],
+        &["run", "--xctrunLite"][..],
+        &["run", "--xctrunLite", ""][..],
+        &["run", "--xctrunLite", "   "][..],
+        &["run", "--xctrunLite", "--bugsnag", "false"][..],
+        &["version", "--lowMemoryXcodebuild", "true"][..],
+        &["version", "--xctrunLite", "/usr/local/bin/xctrun_lite"][..],
+    ] {
+        assert!(matches!(invocation(bad)?, Invocation::UsageError(_)), "{bad:?}");
+    }
+    for base in [&[][..], &["run"], &["parse"]] {
+        let Invocation::Execute(plain) = invocation(base)? else {
+            panic!("{base:?}")
+        };
+        assert!(!plain.low_memory_xcodebuild());
+        assert_eq!(plain.xctrun_lite(), None);
+        assert!(!plain.log_description().contains("lowMemoryXcodebuild"));
+        assert!(!plain.log_description().contains("xctrunLite"));
+
+        let mut args = base.to_vec();
+        args.extend([
+            "--lowMemoryXcodebuild",
+            "TRUE",
+            "--xctrunLite",
+            "/opt/first",
+            "--xctrunLite=/opt/bin/xctrun_lite",
+        ]);
+        let Invocation::Execute(enabled) = invocation(&args)? else {
+            panic!("{args:?}")
+        };
+        assert!(enabled.low_memory_xcodebuild());
+        assert_eq!(enabled.xctrun_lite(), Some("/opt/bin/xctrun_lite"));
+        assert_eq!(
+            enabled.log_description(),
+            format!(
+                "{} lowMemoryXcodebuild=true xctrunLite=/opt/bin/xctrun_lite",
+                plain.log_description()
+            )
         );
     }
     Ok(())

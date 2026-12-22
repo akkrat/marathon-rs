@@ -124,7 +124,8 @@ impl AppleSimulatorDevice {
             context: context.clone(),
             logging: self.services.logging.clone(),
             attachment_providers: attachments,
-        })?;
+        })?
+        .with_skip_xcresult_enhance(self.services.vendor.xctrun_lite.is_some());
         let listeners: Vec<Arc<dyn AppleTestRunListener>> = vec![
             extra.artifacts,
             Arc::new(RetireOnFailure(self.me.clone())),

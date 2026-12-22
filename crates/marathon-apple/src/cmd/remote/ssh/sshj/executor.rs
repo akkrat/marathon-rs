@@ -99,16 +99,34 @@ pub fn shell_command(command: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-/// The exec string for `request`: its command line (A2: env and workdir never reach the worker), except for D32's one
-/// variable, which goes in the string because no env request is sent. `env` rather than a `VAR=x` prefix because a login
-/// shell can be csh, where `VAR=x cmd` is a syntax error. The command is `xcrun xcodebuild …`, not a compound one, so the
-/// variable reaches xcodebuild; `xcrun` passes its environment on.
+/// The exec string for `request`: its command line (A2: env and workdir never reach the worker), except for D32's
+/// `NSUnbufferedIO=YES` plus explicit simulator tuning variables (`XCODE_USER_DEFAULTS_FILE`, `Malloc*`,
+/// `DEVELOPER_DIR`). `env` rather than a `VAR=x` prefix because a login shell can be csh, where `VAR=x cmd` is a
+/// syntax error. The command is `xcrun xcodebuild …` or `xctrun_lite …`, not a compound one, so the variables reach it.
 pub fn exec_string(request: &CommandRequest) -> String {
     let command = shell_command(&request.command);
-    if request.env.get("NSUnbufferedIO").is_some_and(|value| value == "YES") {
-        format!("env NSUnbufferedIO=YES {command}")
-    } else {
+    let mut pairs = Vec::new();
+    for (key, value) in &request.env {
+        let allowed = (key == "NSUnbufferedIO" && value == "YES")
+            || key == "XCODE_USER_DEFAULTS_FILE"
+            || key.starts_with("Malloc")
+            || key == "DEVELOPER_DIR";
+        if !allowed {
+            continue;
+        }
+        let encoded_val = if is_shellscaped(value) {
+            value.clone()
+        } else if value.chars().any(|c| SHELL_SPECIAL_CHARS.contains(&c)) {
+            format!("'{}'", value.replace('\'', "\\'"))
+        } else {
+            value.clone()
+        };
+        pairs.push(format!("{key}={encoded_val}"));
+    }
+    if pairs.is_empty() {
         command
+    } else {
+        format!("env {} {command}", pairs.join(" "))
     }
 }
 /// Verifies only fully escaped strings without verifying special characters.

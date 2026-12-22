@@ -47,6 +47,7 @@ pub struct TestResultsListener {
     config: TestResultsListenerConfig,
     attachments: Arc<AttachmentCollector>,
     logger: Component,
+    skip_xcresult_enhance: bool,
 }
 impl TestResultsListener {
     pub fn new(config: TestResultsListenerConfig) -> VendorResult<Self> {
@@ -62,7 +63,12 @@ impl TestResultsListener {
             config,
             attachments,
             logger,
+            skip_xcresult_enhance: false,
         })
+    }
+    pub fn with_skip_xcresult_enhance(mut self, skip: bool) -> Self {
+        self.skip_xcresult_enhance = skip;
+        self
     }
     fn warn(&self, message: &str) {
         self.config
@@ -70,6 +76,9 @@ impl TestResultsListener {
             .log(&self.logger, Level::WARN, || message.into(), None);
     }
     async fn enhance_results(&self) -> VendorResult<()> {
+        if self.skip_xcresult_enhance {
+            return Ok(());
+        }
         let started = (self.config.wall)();
         self.enhance().await?;
         let ended = (self.config.wall)();

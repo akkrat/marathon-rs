@@ -672,6 +672,8 @@ fn ios_defaults() -> IosConfiguration {
         skip_copying_derived_data: false,
         max_batches_without_progress: 0,
         simulator_board_service: None,
+        low_memory_xcodebuild: false,
+        xctrun_lite: None,
     }
 }
 

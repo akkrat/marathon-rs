@@ -287,8 +287,13 @@ impl<'a> AppleApplicationInstaller<'a> {
         {
             self.log(Level::WARN, "isCodeCoverageEnabled without bundle.xctestrun: xcodebuild gathers no coverage for the generated xctestrun".into());
         }
+        let disable_mtc = matches!(
+            self.configuration.as_ref(),
+            VendorConfiguration::Ios(ios) if ios.low_memory_xcodebuild || ios.xctrun_lite.is_some()
+        );
         TestRootFactory::new(device, env, xcresult, skip, self.runtime.clone())
             .with_code_coverage(coverage)
+            .with_disable_main_thread_checker(disable_mtc)
             .generate(test_type, &bundle, use_xctest_parser, context)
             .await?;
         self.next_step("the after-install step")?;

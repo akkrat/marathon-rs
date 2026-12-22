@@ -297,6 +297,8 @@ struct StartConfiguration {
     analytics_tracking: bool,
     bugsnag_reporting: bool,
     simulator_board_service: Option<String>,
+    low_memory_xcodebuild: bool,
+    xctrun_lite: Option<String>,
     command: ExecutionCommand,
 }
 
@@ -361,11 +363,15 @@ pub fn execute(configuration: CliConfiguration, process: &Process, runner: &dyn 
             analytics_tracking,
             bugsnag_reporting,
             simulator_board_service,
+            low_memory_xcodebuild,
+            xctrun_lite,
         } => StartConfiguration {
             marathonfile,
             analytics_tracking,
             bugsnag_reporting,
             simulator_board_service,
+            low_memory_xcodebuild,
+            xctrun_lite,
             command: ExecutionCommand::Run,
         },
         // `parse` turns both tracking flags off.
@@ -374,11 +380,15 @@ pub fn execute(configuration: CliConfiguration, process: &Process, runner: &dyn 
             output_file_name,
             include_flaky_tests,
             simulator_board_service,
+            low_memory_xcodebuild,
+            xctrun_lite,
         } => StartConfiguration {
             marathonfile,
             analytics_tracking: false,
             bugsnag_reporting: false,
             simulator_board_service,
+            low_memory_xcodebuild,
+            xctrun_lite,
             command: ExecutionCommand::Parse {
                 output_file_name: output_file_name.map(|n| String::from(n.as_str())),
                 include_flaky_tests,
@@ -455,6 +465,26 @@ fn run(
             _ => output.log(
                 Level::WARN,
                 "--simulatorBoardService applies to iOS simulators only and is ignored",
+                "",
+            ),
+        }
+    }
+    if start.low_memory_xcodebuild {
+        match &mut configuration.vendor_configuration {
+            VendorConfiguration::Ios(ios) => ios.low_memory_xcodebuild = true,
+            _ => output.log(
+                Level::WARN,
+                "--lowMemoryXcodebuild applies to iOS simulators only and is ignored",
+                "",
+            ),
+        }
+    }
+    if start.xctrun_lite.is_some() {
+        match &mut configuration.vendor_configuration {
+            VendorConfiguration::Ios(ios) => ios.xctrun_lite = start.xctrun_lite,
+            _ => output.log(
+                Level::WARN,
+                "--xctrunLite applies to iOS simulators only and is ignored",
                 "",
             ),
         }

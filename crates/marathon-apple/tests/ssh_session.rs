@@ -724,6 +724,17 @@ async fn only_ns_unbuffered_io_reaches_the_worker_in_the_exec_string_d32() {
         ),
         (&[("NSUnbufferedIO", "NO")][..], "echo hello"),
         (&[("SIMCTL_CHILD_A", "YES")][..], "echo hello"),
+        (
+            &[
+                ("NSUnbufferedIO", "YES"),
+                ("XCODE_USER_DEFAULTS_FILE", "/tmp/m/defaults.plist"),
+                ("MallocSpaceEfficient", "1"),
+                ("MallocLargeCache", "0"),
+                ("DEVELOPER_DIR", "/Applications/Xcode 26.app/Contents/Developer"),
+                ("IGNORED_VAR", "nope"),
+            ][..],
+            "env DEVELOPER_DIR='/Applications/Xcode 26.app/Contents/Developer' MallocLargeCache=0 MallocSpaceEfficient=1 NSUnbufferedIO=YES XCODE_USER_DEFAULTS_FILE=/tmp/m/defaults.plist echo hello",
+        ),
     ];
     for (env, wire) in variants {
         let mut request = request(&["echo", "hello"], 5000);

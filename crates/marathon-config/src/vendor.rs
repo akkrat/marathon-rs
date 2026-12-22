@@ -1215,6 +1215,11 @@ pub struct IosConfiguration {
     pub max_batches_without_progress: i32,
     /// D110: set from the command line only, so it is neither bound from a Marathonfile nor dumped.
     pub simulator_board_service: Option<String>,
+    /// CLI-only: reduce xcodebuild RAM/CPU on iOS simulators (empty provisioning profile search path,
+    /// tuned libmalloc env, arm64 destination arch, and Main Thread Checker disabled).
+    pub low_memory_xcodebuild: bool,
+    /// CLI-only: path to `xctrun_lite` on the worker to replace `xcodebuild` with a persistent warm XCTRunner daemon.
+    pub xctrun_lite: Option<String>,
 }
 impl IosConfiguration {
     /// `IOSConfiguration.validate()` (VendorConfiguration.kt:197-208),

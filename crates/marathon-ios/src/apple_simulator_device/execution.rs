@@ -813,6 +813,19 @@ impl AppleSimulatorDevice {
         pool_deadline: Option<i64>,
         mid_run: bool,
     ) -> VendorResult<VendorResult<()>> {
+        if let Some(bin) = &self.services.vendor.xctrun_lite {
+            let stop_ctx = VendorContext {
+                cancellation: marathon_core::executor::shared::Signal::new(),
+                ..self.services.context.clone()
+            };
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                marathon_apple::cmd::device_commands::as_lifecycle(
+                    self.stop_xctrun_lite_best_effort(bin, &stop_ctx),
+                ),
+            )
+            .await;
+        }
         let configured = self.run_configured_on_dispose(shutdown, pool_deadline).await?;
         if !mid_run && shutdown.cause != SealCause::Disposal {
             let (now, deadline) = self.on_dispose_deadline(shutdown, false, pool_deadline);
