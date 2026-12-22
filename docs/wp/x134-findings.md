@@ -41,8 +41,15 @@ Marathonfile property would also make the file unreadable for older versions.
   both booted by marathon. 8 of 8 UI test attempts passed on the two devices, exit 0, 57 s.
 - Control, the same replaced setup without the option: still booting until `bootWait` (25 s in this run), then taken
   out of the pool, no test ran, exit 1.
+- Private CI runner, iOS 18.6, a pre-release build of the same code as 0.16.0-rc.1, four local simulators:
+  - Replaced SpringBoard, with the option: all four simulators became ready in 12 to 14 s. In the first job 4 of 6
+    tests passed. The two that download a file for offline use failed all three attempts; both passed on ordinary
+    simulators the same day, so the gap is in the replacement setup, not in marathon's readiness. A second job without
+    those two passed 16 of 16 attempts.
+  - Ordinary simulators, without the option: 24 of 24 attempts passed, including the two download tests.
 - Not run: runtimes 26 and 27 with a replacement, and SSH workers.
 
 ## Incidental bugs
 
-None.
+- U295: `device_actor_rows_are_stable_over_repeated_runs` failed twice with `runnable work remains` and passed on every
+  rerun. It is a test-executor assertion; the cause is not known.
